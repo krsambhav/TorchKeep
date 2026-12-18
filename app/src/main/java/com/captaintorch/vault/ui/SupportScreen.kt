@@ -3,7 +3,6 @@ package com.captaintorch.vault.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,20 +18,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +58,9 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultTopBar(
                 title = { Text("Support TorchKeep") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
             )
         },
     ) { pad ->
@@ -76,7 +72,7 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
             item {
                 Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(72.dp).background(cs.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Favorite, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.Favorite, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(36.dp))
                     }
                     Spacer(Modifier.height(12.dp))
                     Text("Enjoying TorchKeep?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -88,7 +84,7 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
                 }
             }
             item {
-                SupportAction(Icons.Default.Star, "Rate on Google Play", "A quick rating helps other people find a safe card vault.") {
+                SupportAction(Icons.Rounded.Star, "Rate on Google Play", "A quick rating helps other people find a safe card vault.") {
                     onExternalLaunch()
                     // Play Store app first, then the web listing in a browser
                     val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=in.captaintorch.vault"))
@@ -98,7 +94,7 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
                 }
             }
             item {
-                SupportAction(Icons.Default.Share, "Share with a friend", "Know someone who keeps card details in notes or photos? Send them TorchKeep.") {
+                SupportAction(Icons.Rounded.Share, "Share with a friend", "Know someone who keeps card details in notes or photos? Send them TorchKeep.") {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, "TorchKeep keeps credit and gift card details offline and encrypted on your phone: $PLAY_URL")
@@ -107,7 +103,7 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
                 }
             }
             item {
-                SupportAction(Icons.AutoMirrored.Filled.OpenInNew, "Visit CaptainTorch", "Card reviews, reward calculators and MCC tips for Indian credit cards at captaintorch.in.") {
+                SupportAction(Icons.AutoMirrored.Rounded.OpenInNew, "Visit CaptainTorch", "Card reviews, reward calculators and MCC tips for Indian credit cards at captaintorch.in.") {
                     launch(Intent(Intent.ACTION_VIEW, Uri.parse(SITE_URL)), "No browser found")
                 }
             }
@@ -118,13 +114,10 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
 @Composable
 private fun SupportAction(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Card(
-        Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = cs.surfaceVariant.copy(alpha = 0.5f)),
-    ) {
+    Panel(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).background(cs.primary, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = cs.onPrimary)
+            Box(Modifier.size(44.dp).background(LocalVaultExtras.current.fill, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(22.dp), tint = cs.onSurface)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {

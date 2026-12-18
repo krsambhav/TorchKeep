@@ -5,9 +5,10 @@ package com.captaintorch.vault.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -16,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +50,7 @@ fun SuggestField(
         !(suggestions.size == 1 && suggestions[0].label.equals(value.trim(), ignoreCase = true))
 
     ExposedDropdownMenuBox(expanded = show, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
+        VaultField(
             value = value,
             onValueChange = { onValueChange(it); expanded = true },
             label = { Text(label) },
@@ -60,7 +60,7 @@ fun SuggestField(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             trailingIcon = {
                 if (value.isNotEmpty()) {
-                    IconButton(onClick = { onValueChange(""); expanded = true }) { Icon(Icons.Default.Close, "Clear $label") }
+                    IconButton(onClick = { onValueChange(""); expanded = true }) { Icon(Icons.Rounded.Close, "Clear $label") }
                 } else {
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = show)
                 }
@@ -71,6 +71,8 @@ fun SuggestField(
             expanded = show,
             onDismissRequest = { expanded = false },
             modifier = Modifier.heightIn(max = 320.dp),
+            shape = RoundedCornerShape(14.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp, shadowElevation = 6.dp,
         ) {
             suggestions.forEach { s ->
                 DropdownMenuItem(

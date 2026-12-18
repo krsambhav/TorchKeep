@@ -10,24 +10,45 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.outlined.Contactless
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import java.time.LocalDate
 import androidx.compose.foundation.Canvas
@@ -42,15 +63,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Nfc
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.core.content.FileProvider
@@ -67,6 +84,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,32 +100,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -130,15 +143,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import com.captaintorch.vault.parse.CardTextParser
-import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Share
 import kotlin.math.roundToInt
-import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloatAsState
@@ -200,7 +211,7 @@ fun CardTile(
         modifier
             .fillMaxWidth()
             .then(if (height != null) Modifier.height(height) else Modifier.aspectRatio(CARD_RATIO))
-            .shadow(3.dp, shape)
+            .shadow(2.dp, shape)
             .clip(shape)
             .background(design?.let { Brush.linearGradient(listOf(Color(it.c1), Color(it.c2))) } ?: networkGradient(card.network))
             .then(
@@ -222,16 +233,17 @@ fun CardTile(
     ) {
         CardDecor(Modifier.fillMaxSize(), accent = design?.accent?.let { Color(it) }, light = fg != Color.White)
         val number = if (revealNumber) Fmt.cardNumber(card.number) else "••••  ${card.last4}"
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
+        CapTextScale(1.1f) { Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     if (card.bank.isNotBlank()) {
                         Text(card.bank, color = fg, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     }
                     if (card.name.isNotBlank()) {
-                        Text(card.name, color = fg.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        Text(card.name, color = fg.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                Spacer(Modifier.width(12.dp))
                 NetworkMark(card.network, color = fg)
             }
             Spacer(Modifier.weight(1f))
@@ -242,26 +254,27 @@ fun CardTile(
             }
             Spacer(Modifier.weight(1f))
             Text(
-                number, color = fg, fontFamily = FontFamily.Monospace,
-                fontSize = if (revealNumber) 16.sp else 17.sp, letterSpacing = 1.2.sp, maxLines = 1,
+                number, color = fg, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                fontSize = 17.sp, letterSpacing = 1.4.sp, maxLines = 1,
             )
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     card.holder.uppercase().ifBlank { " " }, color = fg.copy(alpha = 0.92f),
-                    letterSpacing = 1.sp, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                    letterSpacing = 1.sp, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.width(12.dp))
                 card.expiryText?.let {
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             if (card.isExpired) "EXPIRED" else "VALID THRU",
                             color = if (card.isExpired) (if (fg == Color.White) Color(0xFFFFB4A8) else Color(0xFFB3261E)) else fg.copy(alpha = 0.7f), fontSize = 9.sp,
                         )
-                        Text(it, color = fg, fontFamily = FontFamily.Monospace)
+                        Text(it, color = fg, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -331,10 +344,10 @@ fun NetworkMark(n: Network, modifier: Modifier = Modifier, color: Color = Color.
             drawCircle(Color(0xFFEB001B), rad, Offset(rad, rad))
             drawCircle(Color(0xFFF79E1B).copy(alpha = 0.9f), rad, Offset(size.width - rad, rad))
         }
-        Network.VISA -> Text("VISA", color = color, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 22.sp, letterSpacing = 1.sp, modifier = modifier)
-        Network.RUPAY -> Text("RuPay", color = color, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 18.sp, modifier = modifier)
+        Network.VISA -> Text("VISA", color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 22.sp, letterSpacing = 1.sp, modifier = modifier)
+        Network.RUPAY -> Text("RuPay", color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 18.sp, modifier = modifier)
         Network.AMEX -> Text(
-            "AMEX", color = color, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp,
+            "AMEX", color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp,
             modifier = modifier.border(1.5.dp, color, RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
         Network.UNKNOWN -> Unit
@@ -379,6 +392,8 @@ fun CreditListContent(
     val oldW = (screenW - 32.dp) * 0.86f
     val tileHeight = oldW / CARD_RATIO
     val tileWidth = screenW - (screenW - oldW) / 2
+    val listState = rememberLazyListState()
+    val entrance = rememberListEntrance(start = cards.isNotEmpty())
     Box(Modifier.fillMaxSize().padding(pad)) {
         if (cards.isEmpty()) {
             Column(
@@ -386,9 +401,10 @@ fun CreditListContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(Icons.Default.CreditCard, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(12.dp))
+                Icon(Icons.Rounded.CreditCard, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
                 Text("No credit cards yet", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(6.dp))
                 Text(
                     "Save card number, expiry and CVV. Everything stays encrypted on this phone.",
                     textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -424,7 +440,6 @@ fun CreditListContent(
                 return q.split(' ').filter { it.isNotEmpty() }.all { hay.contains(it) || c.last4.contains(it) }
             }
 
-            val listState = rememberLazyListState()
             val scope = rememberCoroutineScope()
             val haptics = LocalHapticFeedback.current
             val reorder = remember { CardReorder(listState, scope) }
@@ -444,7 +459,8 @@ fun CreditListContent(
             val shown = cards.filter { (bankFilter == null || bankOf(it) == bankFilter) && matches(it) }.sortedWith(comparator)
             val pinned = shown.filter { it.pinned }
             val rest = shown.filterNot { it.pinned }
-            val grouped = sort == CardSort.BANK && bankFilter == null && q.isEmpty() && banks.size >= 2
+            // A stack is one pile: splitting it by bank would leave single cards that never overlap.
+            val grouped = sort == CardSort.BANK && bankFilter == null && q.isEmpty() && banks.size >= 2 && !stack
             val pinnedIds = pinned.map { it.id }.toSet()
             reorder.sections = listOf(pinned.map { it.id }, rest.map { it.id })
             reorder.keyOf = { id -> if (id in pinnedIds) "p-$id" else id }
@@ -485,7 +501,7 @@ fun CreditListContent(
                 if (idx >= 0 && (visible == null || visible.offset < 0 || visible.offset + visible.size > end)) {
                     listState.scrollToItem((idx - 1).coerceAtLeast(0))
                 }
-                delay(150)
+                delay(240) // the form has slid away by now
                 enter.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 170f))
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 shine.snapTo(0f)
@@ -510,6 +526,7 @@ fun CreditListContent(
                 }
             }
 
+            val entranceOrder = (pinned + rest).withIndex().associate { (i, c) -> c.id to i }
             val startDragNow by rememberUpdatedState(::startDrag)
             val endDragNow by rememberUpdatedState(::endDrag)
             LazyColumn(
@@ -532,66 +549,63 @@ fun CreditListContent(
                 verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else if (stack) 0.dp else 10.dp),
             ) {
                 item(key = "search") {
-                    OutlinedTextField(
+                    VaultField(
                         query, { query = it.take(40) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        shape = RoundedCornerShape(50),
-                        placeholder = { Text("Search bank, card or last 4 digits") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text("Search bank, card or last 4 digits", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
                         trailingIcon = {
-                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search") }
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") }
                         },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     )
                 }
                 item(key = "view-toggle") {
                     var bankMenu by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
+                    Row(Modifier.fillMaxWidth().padding(top = if (stack) 10.dp else 2.dp, bottom = if (stack) 8.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (banks.size < 2) Text(
                             "${shown.size} card${if (shown.size == 1) "" else "s"}",
                             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f), maxLines = 1,
                         )
-                        if (banks.size >= 2) Box {
+                        if (banks.size >= 2) Box(Modifier.weight(1f)) {
                             ToolbarDropdownButton(
-                                Icons.Default.FilterList, bankFilter ?: "All banks", highlighted = bankFilter != null,
-                                modifier = Modifier.widthIn(max = 130.dp),
+                                Icons.Rounded.FilterList, (bankFilter ?: "All banks") + if (isTight()) "" else " · ${shown.size}", highlighted = bankFilter != null,
                             ) { bankMenu = true }
-                            DropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
+                            VaultMenu(bankMenu, { bankMenu = false }) {
                                 DropdownMenuItem(
                                     text = { Text("All banks (${cards.size})") },
-                                    trailingIcon = { if (bankFilter == null) Icon(Icons.Default.Check, null) },
+                                    trailingIcon = { if (bankFilter == null) Icon(Icons.Rounded.Check, null) },
                                     onClick = { bankFilter = null; bankMenu = false },
                                 )
                                 banks.forEach { (b, n) ->
                                     DropdownMenuItem(
                                         text = { Text("$b ($n)") },
-                                        trailingIcon = { if (bankFilter == b) Icon(Icons.Default.Check, null) },
+                                        trailingIcon = { if (bankFilter == b) Icon(Icons.Rounded.Check, null) },
                                         onClick = { bankFilter = b; bankMenu = false },
                                     )
                                 }
                             }
                         }
                         Box {
-                            ToolbarDropdownButton(Icons.AutoMirrored.Filled.Sort, sort.short) { sortMenu = true }
-                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            ToolbarDropdownButton(Icons.AutoMirrored.Rounded.Sort, if (isTight()) "" else sort.short, says = "Sort by ${sort.short}") { sortMenu = true }
+                            VaultMenu(sortMenu, { sortMenu = false }) {
                                 CardSort.entries.forEach { o ->
                                     DropdownMenuItem(
                                         text = { Text(o.label) },
-                                        trailingIcon = { if (o == sort) Icon(Icons.Default.Check, null) },
+                                        trailingIcon = { if (o == sort) Icon(Icons.Rounded.Check, null) },
                                         onClick = { sort = o; UiPrefs.setCardSort(ctx, o); sortMenu = false },
                                     )
                                 }
                             }
                         }
-                        ViewToggleButton(Icons.Default.ViewAgenda, "Card view", selected = view == CardView.CARDS) { setView(CardView.CARDS) }
-                        ViewToggleButton(Icons.Default.Layers, "Stacked cards", selected = stack) { setView(CardView.STACK) }
-                        ViewToggleButton(Icons.AutoMirrored.Filled.ViewList, "Compact list", selected = compact) { setView(CardView.COMPACT) }
+                        Spacer(Modifier.width(6.dp))
+                        Segmented(VIEWS, view, ::setView, Modifier.width(126.dp))
                     }
                 }
 
-                @Suppress("NAME_SHADOWING")
                 fun cardItems(list: List<CreditCard>, keyPrefix: String) {
                     val lastId = list.lastOrNull()?.id
                     items(list, key = { "$keyPrefix${it.id}" }) { c ->
@@ -606,7 +620,9 @@ fun CreditListContent(
                             if (!stack || opened || c.id == lastId) 1f else 0f,
                             spring(dampingRatio = 0.8f, stiffness = 380f), label = "spread",
                         )
+                        val order = entranceOrder.getValue(c.id)
                         val itemMod = Modifier
+                            .enterIn(entrance, order)
                             .then(
                                 if (dragging) Modifier.zIndex(1f).graphicsLayer {
                                     translationY = reorder.offset
@@ -654,8 +670,8 @@ fun CreditListContent(
                             Column(Modifier.width(tileWidth)) {
                                 CardTile(
                                     c, height = tileHeight,
-                                    modifier = Modifier.clickable {
-                                        if (reorder.draggingId != null) return@clickable
+                                    modifier = Modifier.pressable {
+                                        if (reorder.draggingId != null) return@pressable
                                         if (opened || c.id == lastId) onOpen(c.id) else expandedId = c.id
                                     },
                                     sheen = if (entering) ({ shine.value }) else null,
@@ -671,7 +687,7 @@ fun CreditListContent(
                         else Box(itemMod.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Column(Modifier.width(tileWidth)) {
                                 CardTile(
-                                    c, modifier = Modifier.clickable(onClick = open), height = tileHeight,
+                                    c, modifier = Modifier.pressable(onClick = open), height = tileHeight,
                                     sheen = if (entering) ({ shine.value }) else null,
                                 )
                                 dueLabel(c)?.let { DueTag(it, Modifier.padding(top = 8.dp)) }
@@ -682,21 +698,21 @@ fun CreditListContent(
                 }
 
                 if (pinned.isNotEmpty()) {
-                    item(key = "h-pinned") { SectionHeader("Pinned", pinned.size) }
+                    item(key = "h-pinned") { SectionHeader("Pinned", pinned.size, Modifier.animateItem()) }
                     cardItems(pinned, "p-")
                 }
                 if (grouped) {
                     rest.groupBy(::bankOf).toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (b, list) ->
                         val isCollapsed = b in collapsed
                         item(key = "h-$b") {
-                            SectionHeader(b, list.size, collapsed = isCollapsed) {
+                            SectionHeader(b, list.size, Modifier.animateItem(), collapsed = isCollapsed) {
                                 collapsed = if (isCollapsed) collapsed - b else collapsed + b
                             }
                         }
                         if (!isCollapsed) cardItems(list, "")
                     }
                 } else {
-                    if (pinned.isNotEmpty() && rest.isNotEmpty()) item(key = "h-others") { SectionHeader("Others", rest.size) }
+                    if (pinned.isNotEmpty() && rest.isNotEmpty()) item(key = "h-others") { SectionHeader("Others", rest.size, Modifier.animateItem()) }
                     cardItems(rest, "")
                 }
                 if (shown.isEmpty() && q.isNotEmpty()) item(key = "no-match") {
@@ -712,8 +728,11 @@ fun CreditListContent(
             containerColor = MaterialTheme.colorScheme.secondary,
             contentColor = MaterialTheme.colorScheme.onSecondary,
             onClick = onAdd,
-            icon = { Icon(Icons.Default.Add, null) },
+            icon = { Icon(Icons.Rounded.Add, "Add card") },
             text = { Text("Add card") },
+            expanded = rememberFabExpanded(listState),
+            shape = RoundedCornerShape(18.dp),
+            elevation = FloatingActionButtonDefaults.elevation(3.dp, 1.dp, 3.dp, 3.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }
@@ -722,49 +741,67 @@ fun CreditListContent(
 /** Stack view: how much of each covered card shows (bank and card name). */
 private val STACK_PEEK = 58.dp
 
+private val VIEWS = listOf(
+    Segment(CardView.CARDS, "Card view", Icons.Rounded.ViewAgenda),
+    Segment(CardView.STACK, "Stacked cards", Icons.Rounded.Layers),
+    Segment(CardView.COMPACT, "Compact list", Icons.AutoMirrored.Rounded.ViewList),
+)
+
+/** The add button shows its label while the list is at the top or moving up, and shrinks to the icon on the way down. */
+@Composable
+internal fun rememberFabExpanded(state: LazyListState): Boolean {
+    var expanded by remember { mutableStateOf(true) }
+    LaunchedEffect(state) {
+        var last = 0
+        snapshotFlow { state.firstVisibleItemIndex * 100_000 + state.firstVisibleItemScrollOffset }.collect { now ->
+            if (now < 40) expanded = true else if (now - last > 6) expanded = false else if (last - now > 6) expanded = true
+            last = now
+        }
+    }
+    return expanded
+}
+
 /** Compact toolbar button: icon + short label + caret, used for the bank filter and sort menus. */
 @Composable
 private fun ToolbarDropdownButton(
-    icon: ImageVector, label: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit,
+    icon: ImageVector, label: String, highlighted: Boolean = false, modifier: Modifier = Modifier, says: String? = null, onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val bg = shade(if (highlighted) cs.primaryContainer else cs.primaryContainer.copy(alpha = 0f))
     Row(
-        modifier.clip(RoundedCornerShape(50))
-            .background(if (highlighted) cs.primaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+        modifier.pressScale(source).height(40.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+            .clickable(source, ripple(), onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(16.dp), tint = if (highlighted) cs.onPrimaryContainer else cs.primary)
-        Spacer(Modifier.width(4.dp))
-        Text(
+        Icon(icon, says, Modifier.size(17.dp), tint = cs.onSurfaceVariant)
+        if (label.isNotEmpty()) Spacer(Modifier.width(6.dp))
+        if (label.isNotEmpty()) Text(
             label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (highlighted) cs.onPrimaryContainer else cs.primary, modifier = Modifier.weight(1f, fill = false),
+            color = cs.onSurface, modifier = Modifier.weight(1f, fill = false),
         )
-        Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp), tint = if (highlighted) cs.onPrimaryContainer else cs.primary)
+        Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
     }
 }
 
 /** Group header; tappable with a chevron when [onToggle] is given. */
 @Composable
-internal fun SectionHeader(title: String, count: Int, collapsed: Boolean = false, onToggle: (() -> Unit)? = null) {
+internal fun SectionHeader(title: String, count: Int, modifier: Modifier = Modifier, collapsed: Boolean = false, onToggle: (() -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    val turn by animateFloatAsState(if (collapsed) -90f else 0f, Motion.std(200), label = "chevron")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
-            .padding(top = 2.dp),
+        modifier.fillMaxWidth().heightIn(min = if (onToggle != null) 40.dp else 32.dp).clip(RoundedCornerShape(10.dp))
+            .then(if (onToggle != null) Modifier.clickable(onClickLabel = if (collapsed) "Expand" else "Collapse", onClick = onToggle) else Modifier)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false), maxLines = 1)
-        Text(
-            "  ·  $count", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(8.dp))
+            Text("$count", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        }
         if (onToggle != null) {
-            Icon(
-                if (collapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                if (collapsed) "Expand $title" else "Collapse $title",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
         }
     }
 }
@@ -774,57 +811,55 @@ private fun DueTag(text: String, modifier: Modifier = Modifier) {
     val soon = text == "Due today" || text == "Due tomorrow" || text.startsWith("Due in")
     val cs = MaterialTheme.colorScheme
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.Event, null, Modifier.size(14.dp), tint = if (soon) cs.error else cs.onSurfaceVariant)
+        Icon(Icons.Rounded.Event, null, Modifier.size(14.dp), tint = if (soon) cs.error else cs.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = if (soon) cs.error else cs.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = if (soon) cs.error else cs.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
-internal fun PinButton(pinned: Boolean, small: Boolean, onClick: () -> Unit) {
+internal fun PinButton(pinned: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val turn by animateFloatAsState(if (pinned) 0f else 45f, Motion.quick(), label = "pin")
+    val bg = shade(if (pinned) cs.primary else LocalVaultExtras.current.fill)
+    val tint = shade(if (pinned) cs.onPrimary else cs.onSurface)
     Box(
-        Modifier.size(if (small) 28.dp else 32.dp).clip(RoundedCornerShape(50))
-            .background(if (pinned) cs.primaryContainer else Color.Transparent)
-            .border(1.dp, if (pinned) cs.primaryContainer else cs.outline, RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+        Modifier.size(38.dp).pressScale(source, 0.94f).clip(RoundedCornerShape(11.dp)).background(bg)
+            .clickable(source, ripple(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-            if (pinned) "Unpin" else "Pin to top",
-            Modifier.size(if (small) 14.dp else 16.dp),
-            tint = if (pinned) cs.onPrimaryContainer else cs.primary,
+            if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, if (pinned) "Unpin" else "Pin to top",
+            Modifier.size(18.dp).graphicsLayer { rotationZ = turn }, tint = tint,
         )
     }
 }
 
 /**
- * Lays children out at their natural (label) width, spread edge to edge with equal gaps between them.
- * If they don't all fit, every child shrinks by the same factor so the row never exceeds the width. [lastAtEnd] is kept for callers; the spread already puts the last child at the right edge.
+ * One row of buttons that always fills the width exactly: each child gets its natural (label) width plus an equal share
+ * of what is left, or shrinks by the same factor when they don't fit. With [lastAtEnd] the last child keeps its own size.
  */
 @Composable
 internal fun FitRow(modifier: Modifier = Modifier, spacing: Dp, lastAtEnd: Boolean = false, content: @Composable () -> Unit) {
-    Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
-        val gap = spacing.roundToPx()
+    Layout({ CapTextScale(1.3f, content) }, modifier.fillMaxWidth()) { measurables, constraints ->
         val n = measurables.size
         if (n == 0) return@Layout layout(constraints.maxWidth, 0) {}
+        val gap = spacing.roundToPx()
         val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val avail = constraints.maxWidth
-        val gaps = gap * (n - 1)
-        val widths = if (natural.sum() + gaps <= avail) natural
-        else (avail - gaps).toFloat().div(natural.sum()).let { k -> natural.map { (it * k).toInt() } }
+        val fixed = if (lastAtEnd) natural.last() else 0
+        val flexible = if (lastAtEnd) natural.dropLast(1) else natural
+        val room = (constraints.maxWidth - gap * (n - 1) - fixed).coerceAtLeast(0)
+        val sum = flexible.sum().coerceAtLeast(1)
+        val extra = (room - sum) / flexible.size.coerceAtLeast(1)
+        val widths = flexible.map { if (sum <= room) it + extra else (it.toFloat() * room / sum).toInt() } + if (lastAtEnd) listOf(fixed) else emptyList()
         val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i].coerceAtLeast(0))) }
         val h = placeables.maxOf { it.height }
-        // Leftover width is shared equally between the gaps, so the row spans edge to edge
-        // with even spacing (first child at the left edge, last at the right edge).
-        val free = (avail - placeables.sumOf { it.width }).coerceAtLeast(0)
-        val step = if (n > 1) free.toFloat() / (n - 1) else 0f
-        layout(avail, h) {
-            var x = 0f
+        layout(constraints.maxWidth, h) {
+            var x = 0
             placeables.forEach { p ->
-                p.place(x.toInt(), (h - p.height) / 2)
-                x += p.width + step
+                p.placeRelative(x, (h - p.height) / 2)
+                x += p.width + gap
             }
         }
     }
@@ -835,7 +870,7 @@ internal fun FitRow(modifier: Modifier = Modifier, spacing: Dp, lastAtEnd: Boole
  * (number, expiry and CVV on three lines). Missing fields show as disabled so the layout never shifts.
  */
 @Composable
-private fun QuickCopyRow(card: CreditCard, small: Boolean = false, modifier: Modifier = Modifier, onTogglePin: (() -> Unit)? = null) {
+private fun QuickCopyRow(card: CreditCard, modifier: Modifier = Modifier, onTogglePin: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val exp = card.expiryText
     fun startPay() {
@@ -850,60 +885,57 @@ private fun QuickCopyRow(card: CreditCard, small: Boolean = false, modifier: Mod
     }
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startPay() }
     FitRow(modifier, spacing = 6.dp, lastAtEnd = onTogglePin != null) {
-        CopyButton("Number", small, Modifier) { SecureClipboard.copy(ctx, card.number, "Card number") }
-        CopyButton("Expiry", small, Modifier, enabled = exp != null) { exp?.let { SecureClipboard.copy(ctx, it, "Expiry") } }
-        CopyButton("CVV", small, Modifier, enabled = card.cvv.isNotEmpty()) { SecureClipboard.copy(ctx, card.cvv, "CVV") }
+        CopyButton("Number") { SecureClipboard.copy(ctx, card.number, "Card number") }
+        CopyButton("Expiry", enabled = exp != null) { exp?.let { SecureClipboard.copy(ctx, it, "Expiry") } }
+        CopyButton("CVV", enabled = card.cvv.isNotEmpty()) { SecureClipboard.copy(ctx, card.cvv, "CVV") }
         // Pay: copy buttons in a private notification, so the app needn't be reopened per field.
-        CopyButton("Pay", small, Modifier) {
+        CopyButton("Pay", icon = Icons.Outlined.Contactless) {
             if (PaySession.hasPermission(ctx)) startPay() else notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        onTogglePin?.let { PinButton(card.pinned, small, it) }
+        onTogglePin?.let { PinButton(card.pinned, it) }
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Copies a field. The icon turns into a tick for a moment, so it's clear which field is on the clipboard. */
 @Composable
-internal fun CopyButton(
-    label: String, small: Boolean, modifier: Modifier, enabled: Boolean = true,
-    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
-) {
+internal fun CopyButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector = Icons.Rounded.ContentCopy, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val tint = if (enabled) cs.primary else cs.onSurface.copy(alpha = 0.38f)
+    val source = remember { MutableInteractionSource() }
+    val tint = if (enabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f)
+    var taps by remember { mutableIntStateOf(0) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(taps) { if (taps > 0) { done = true; delay(1400); done = false } }
     Row(
-        modifier
-            .height(if (small) 28.dp else 32.dp)
-            .clip(RoundedCornerShape(50))
-            .border(1.dp, if (enabled) cs.outline else cs.outlineVariant, RoundedCornerShape(50))
-            .combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick)
-            .padding(horizontal = if (small) 7.dp else 9.dp),
+        modifier.pressScale(source, 0.96f).height(38.dp).clip(RoundedCornerShape(11.dp)).background(LocalVaultExtras.current.fill)
+            .clickable(source, ripple(), enabled = enabled) { taps++; onClick() }
+            .padding(horizontal = if (isTight()) 6.dp else 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.ContentCopy, null, Modifier.size(if (small) 11.dp else 12.dp), tint = tint)
-        Spacer(Modifier.width(3.dp))
-        Text(
-            label, color = tint, maxLines = 1, softWrap = false,
-            fontSize = if (small) 10.sp else 11.sp, fontWeight = FontWeight.Medium,
-        )
+        // With no room for the icon, the label itself shows that it was copied
+        val tight = isTight()
+        if (!tight) {
+            Swap(done) { d -> Icon(if (d) Icons.Rounded.Check else icon, null, Modifier.size(15.dp), tint = if (d) cs.primary else tint) }
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(label, color = shade(if (tight && done) cs.primary else tint), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
     }
 }
 
+/** Two states of one small thing trading places: fade with a slight scale, interruptible. */
 @Composable
-private fun ViewToggleButton(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    IconButton(
-        onClick = onClick,
-        colors = IconButtonDefaults.iconButtonColors(
-            containerColor = if (selected) cs.primaryContainer else Color.Transparent,
-            contentColor = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
-        ),
-    ) { Icon(icon, label) }
+internal fun <T> Swap(state: T, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    AnimatedContent(
+        state, modifier,
+        transitionSpec = { (fadeIn(Motion.std(180)) + scaleIn(Motion.std(180), 0.8f)) togetherWith (fadeOut(Motion.std(110)) + scaleOut(Motion.std(110), 0.8f)) using null },
+        contentAlignment = Alignment.Center, label = "swap",
+    ) { content(it) }
 }
 
 /** One-line row for the compact view: mini card swatch, name, masked number, expiry. */
 @Composable
 private fun CompactCardRow(card: CreditCard, onClick: () -> Unit, onTogglePin: () -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Panel(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.width(56.dp).height(36.dp).clip(RoundedCornerShape(6.dp)).background(
@@ -912,35 +944,51 @@ private fun CompactCardRow(card: CreditCard, onClick: () -> Unit, onTogglePin: (
                 ),
                 contentAlignment = Alignment.BottomEnd,
             ) {
-                if (card.network != Network.UNKNOWN) Text(
-                    card.network.label.take(4).uppercase(), color = Color.White, fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(4.dp),
-                )
+                MiniMark(card.network, if (CardDesigns.forCard(card.bank, card.name)?.isLight == true) Color(0xFF1C1D21) else Color.White, Modifier.padding(5.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(card.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(card.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "•••• ${card.last4}",
-                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    dueLabel(card)?.let { Spacer(Modifier.width(10.dp)); DueTag(it) }
+                    dueLabel(card)?.let { DueTag(it) }
                 }
             }
             card.expiryText?.let {
+                Spacer(Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        if (card.isExpired) "EXPIRED" else "EXP",
-                        fontSize = 10.sp,
+                        if (card.isExpired) "Expired" else "Expires",
+                        style = MaterialTheme.typography.labelSmall,
                         color = if (card.isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
-        QuickCopyRow(card, small = true, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), onTogglePin = onTogglePin)
+        QuickCopyRow(card, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp), onTogglePin = onTogglePin)
+    }
+}
+
+/** Network mark for the thumbnail in the compact list. */
+@Composable
+private fun MiniMark(n: Network, color: Color, modifier: Modifier = Modifier) {
+    when (n) {
+        Network.UNKNOWN -> Unit
+        Network.MASTERCARD -> Canvas(modifier.width(17.dp).height(11.dp)) {
+            val r = size.height / 2
+            drawCircle(Color(0xFFEB001B), r, Offset(r, r))
+            drawCircle(Color(0xFFF79E1B).copy(alpha = 0.9f), r, Offset(size.width - r, r))
+        }
+        else -> Text(
+            if (n == Network.AMEX) "AMEX" else n.label, color = color, fontSize = 8.sp, lineHeight = 10.sp, maxLines = 1,
+            fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, modifier = modifier,
+        )
     }
 }
 
@@ -950,24 +998,46 @@ private fun SecretRow(label: String, value: String, masked: String, copyWhat: St
     val ctx = LocalContext.current
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(shown) { if (shown) { delay(REVEAL_MS); shown = false } }
-    FieldRow(label, if (shown) value else masked, monospace = true) {
-        IconButton(onClick = { shown = !shown }) {
-            Icon(if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (shown) "Hide" else "Show")
-        }
-        IconButton(onClick = { SecureClipboard.copy(ctx, value, copyWhat) }) { Icon(Icons.Default.ContentCopy, "Copy $copyWhat") }
+    FieldRow(label, if (shown) value else masked, digits = true) {
+        RevealIcon(shown, label) { shown = !shown }
+        CopyIcon("Copy ${copyWhat.lowercase().replace("cvv", "CVV")}") { SecureClipboard.copy(ctx, value, copyWhat) }
     }
 }
 
 @Composable
-fun FieldRow(label: String, value: String, monospace: Boolean = false, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun RevealIcon(shown: Boolean, what: String, onClick: () -> Unit) {
+    IconButton(onClick) {
+        Swap(shown) { s -> Icon(if (s) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (s) "Hide $what" else "Show $what", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+internal fun CopyIcon(label: String, onClick: () -> Unit) {
+    var taps by remember { mutableIntStateOf(0) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(taps) { if (taps > 0) { done = true; delay(1400); done = false } }
+    IconButton({ taps++; onClick() }) {
+        Swap(done) { d -> Icon(if (d) Icons.Rounded.Check else Icons.Rounded.ContentCopy, label, Modifier.size(20.dp), tint = if (d) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** Label over value. Changing the value (show/hide) crossfades it in place. */
+@Composable
+fun FieldRow(label: String, value: String, digits: Boolean = false, actions: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyLarge, fontFamily = if (monospace) FontFamily.Monospace else null)
+            Spacer(Modifier.height(2.dp))
+            Crossfade(value, animationSpec = Motion.std(180), label = "value") { v ->
+                Text(v, style = MaterialTheme.typography.bodyLarge, letterSpacing = if (digits) 0.6.sp else androidx.compose.ui.unit.TextUnit.Unspecified)
+            }
         }
         actions()
     }
 }
+
+@Composable
+internal fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
 fun CreditDetailScreen(
@@ -986,16 +1056,16 @@ fun CreditDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(card.title) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            VaultTopBar(
+                title = { Text(card.name.ifBlank { card.title }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                 actions = {
                     IconButton(onClick = onTogglePin) {
-                        Icon(if (card.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, if (card.pinned) "Unpin" else "Pin to top")
+                        Icon(if (card.pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, if (card.pinned) "Unpin" else "Pin to top")
                     }
-                    IconButton(onClick = { confirmShare = true }) { Icon(Icons.Default.Share, "Share card details") }
-                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit") }
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") }
+                    IconButton(onClick = { confirmShare = true }) { Icon(Icons.Rounded.Share, "Share card details") }
+                    IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, "Edit") }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete") }
                 },
             )
         },
@@ -1003,36 +1073,31 @@ fun CreditDetailScreen(
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
-            CardTile(card, revealNumber = revealTile, modifier = Modifier.clickable { revealTile = !revealTile })
-            Text(
-                "Tap the card to show the full number",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            CardTile(card, revealNumber = revealTile, modifier = Modifier.pressable(label = if (revealTile) "Hide number" else "Show number") { revealTile = !revealTile })
+            Spacer(Modifier.height(16.dp))
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 4.dp)) {
                     SecretRow("Card number", Fmt.cardNumber(card.number), "•••• •••• •••• ${card.last4}", "Card number")
-                    HorizontalDivider()
+                    RowDivider()
                     card.expiryText?.let { exp ->
-                        FieldRow("Expiry", exp + if (card.isExpired) "  (expired)" else "", monospace = true) {
-                            IconButton(onClick = { SecureClipboard.copy(ctx, exp, "Expiry") }) { Icon(Icons.Default.ContentCopy, "Copy expiry") }
+                        FieldRow("Expiry", exp + if (card.isExpired) "  (expired)" else "", digits = true) {
+                            CopyIcon("Copy expiry") { SecureClipboard.copy(ctx, exp, "Expiry") }
                         }
-                        HorizontalDivider()
+                        RowDivider()
                     }
                     if (card.cvv.isNotEmpty()) {
                         SecretRow("CVV", card.cvv, "•".repeat(card.cvv.length), "CVV")
-                        HorizontalDivider()
+                        RowDivider()
                     }
                     if (card.holder.isNotBlank()) {
                         FieldRow("Name on card", card.holder) {
-                            IconButton(onClick = { SecureClipboard.copy(ctx, card.holder, "Name") }) { Icon(Icons.Default.ContentCopy, "Copy name") }
+                            CopyIcon("Copy name") { SecureClipboard.copy(ctx, card.holder, "Name") }
                         }
-                        HorizontalDivider()
+                        RowDivider()
                     }
                     FieldRow("Network", card.network.label)
                     card.nextDue()?.let { due ->
-                        HorizontalDivider()
+                        RowDivider()
                         val r = card.remindDaysBefore
                         FieldRow(
                             "Payment due",
@@ -1047,47 +1112,46 @@ fun CreditDetailScreen(
         }
     }
 
-    if (confirmShare) {
-        // Number, expiry and CVV on 3 lines, sent to the app the user picks. It leaves TorchKeep for good, so ask first.
-        fun share(withCvv: Boolean) {
-            confirmShare = false
-            val text = listOfNotNull(
-                Fmt.cardNumber(card.number), card.expiryText, card.cvv.takeIf { withCvv && it.isNotEmpty() },
-            ).joinToString("\n")
-            ctx.startActivity(
-                Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share card details"),
-            )
-        }
-        AlertDialog(
-            onDismissRequest = { confirmShare = false },
-            icon = { Icon(Icons.Default.Share, null) },
-            title = { Text("Share card details?") },
-            text = {
-                Text(
-                    "Sends the full card number, expiry" + (if (card.cvv.isNotEmpty()) " and CVV" else "") +
-                        " on separate lines to the app you pick. Once shared, it's outside TorchKeep's encryption, " +
-                        "so only send it to someone you trust.",
-                )
-            },
-            confirmButton = {
-                Row {
-                    if (card.cvv.isNotEmpty()) TextButton(onClick = { share(false) }) { Text("Without CVV") }
-                    TextButton(onClick = { share(true) }) { Text(if (card.cvv.isNotEmpty()) "With CVV" else "Share") }
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmShare = false }) { Text("Cancel") } },
+    // Number, expiry and CVV on 3 lines, sent to the app the user picks. It leaves TorchKeep for good, so ask first.
+    fun share(withCvv: Boolean) {
+        confirmShare = false
+        val text = listOfNotNull(
+            Fmt.cardNumber(card.number), card.expiryText, card.cvv.takeIf { withCvv && it.isNotEmpty() },
+        ).joinToString("\n")
+        ctx.startActivity(
+            Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share card details"),
         )
+    }
+    val hasCvv = card.cvv.isNotEmpty()
+    VaultDialog(
+        confirmShare, { confirmShare = false }, "Share card details?",
+        buttons = {
+            TextButton(onClick = { confirmShare = false }) { Text("Cancel") }
+            if (!hasCvv) PrimaryButton(onClick = { share(true) }) { Text("Share") }
+        },
+    ) {
+        Text(
+            "Sends the full card number, expiry" + (if (hasCvv) " and CVV" else "") +
+                " on separate lines to the app you pick. Once shared, it's outside TorchKeep's encryption, " +
+                "so only send it to someone you trust.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (hasCvv) {
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton(onClick = { share(false) }, modifier = Modifier.weight(1f)) { Text("Without CVV", maxLines = 1) }
+                SoftButton(onClick = { share(true) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("With CVV", maxLines = 1) }
+            }
+        }
     }
 
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this card?") },
-            text = { Text("${card.title} ending ${card.last4} will be removed from this phone.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
-    }
+    VaultDialog(
+        confirmDelete, { confirmDelete = false }, "Delete this card?",
+        buttons = {
+            TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            PrimaryButton(onClick = { confirmDelete = false; onDelete() }, danger = true) { Text("Delete") }
+        },
+    ) { Text("${card.title} ending ${card.last4} will be removed from this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 
@@ -1130,6 +1194,8 @@ fun CreditEditScreen(
     var remind by remember { mutableStateOf(existing?.remindDaysBefore) }
     val dueDay = dueText.toIntOrNull()?.takeIf { it in 1..31 }
 
+    val toExpiry = remember { FocusRequester() }
+    val toCvv = remember { FocusRequester() }
     var nfcOpen by remember { mutableStateOf(false) }
     var scanMenu by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
@@ -1221,14 +1287,33 @@ fun CreditEditScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultTopBar(
                 title = { Text(if (existing == null) "Add credit card" else "Edit card") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+            )
+        },
+        bottomBar = {
+            SaveBar(
+                onClick = {
+                    onSave(
+                        (existing ?: CreditCard(number = number)).copy(
+                            bank = bank.trim(), name = name.trim(), holder = holder.trim(), number = number,
+                            expMonth = if (expiry.length == 4) expMonth else null,
+                            expYear = if (expiry.length == 4) expYear else null,
+                            cvv = cvv.take(cvvMax), notes = notes.trim(),
+                            networkChoice = picked?.takeIf { it != detected },
+                            dueDay = dueDay,
+                            remindDaysBefore = if (dueDay != null) remind else null,
+                        ),
+                    )
+                },
+                enabled = canSave && (dueText.isEmpty() || dueDay != null),
+                label = "Save card",
             )
         },
     ) { pad ->
         Column(
-            Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CardTile(
@@ -1244,55 +1329,57 @@ fun CreditEditScreen(
             // One row: Tap card | Scan photo | paste. Tight padding and single-line labels so nothing wraps.
             val fillPad = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { fillMsg = null; nfcOpen = true }, modifier = Modifier.weight(1f), contentPadding = fillPad) {
-                    Icon(Icons.Default.Nfc, null, Modifier.size(18.dp))
+                SoftButton(onClick = { fillMsg = null; nfcOpen = true }, modifier = Modifier.weight(1f), contentPadding = fillPad) {
+                    Icon(Icons.Rounded.Nfc, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Tap card", maxLines = 1, softWrap = false)
                 }
                 Box(Modifier.weight(1f)) {
-                    OutlinedButton(onClick = { scanMenu = true }, enabled = !scanning, modifier = Modifier.fillMaxWidth(), contentPadding = fillPad) {
-                        if (scanning) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.DocumentScanner, null, Modifier.size(18.dp))
+                    SoftButton(onClick = { scanMenu = true }, enabled = !scanning, modifier = Modifier.fillMaxWidth(), contentPadding = fillPad) {
+                        Icon(Icons.Rounded.DocumentScanner, null, Modifier.size(18.dp).then(if (scanning) Modifier.breathe() else Modifier))
                         Spacer(Modifier.width(6.dp))
                         Text(if (scanning) "Reading…" else "Scan photo", maxLines = 1, softWrap = false)
                     }
-                    DropdownMenu(expanded = scanMenu, onDismissRequest = { scanMenu = false }) {
+                    VaultMenu(scanMenu, { scanMenu = false }) {
                         DropdownMenuItem(
                             text = { Text("Take a photo") },
-                            leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
+                            leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) },
                             onClick = { scanMenu = false; launchCamera() },
                         )
                         DropdownMenuItem(
                             text = { Text("Choose from gallery") },
-                            leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
+                            leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, null) },
                             onClick = { scanMenu = false; launchGallery() },
                         )
                     }
                 }
                 // Same outlined style as the two buttons beside it.
-                OutlinedButton(onClick = ::pasteFromClipboard, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
-                    Icon(Icons.Default.ContentPaste, "Paste card details", Modifier.size(18.dp))
+                SoftButton(onClick = ::pasteFromClipboard, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                    Icon(Icons.Rounded.ContentPaste, "Paste card details", Modifier.size(18.dp))
                 }
             }
             fillMsg?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            OutlinedTextField(
-                number, { v -> number = v.filter(Char::isDigit).take(19) },
-                label = { Text("Card number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            VaultField(
+                number, { v ->
+                    val next = v.filter(Char::isDigit).take(19)
+                    val typed = next.length == number.length + 1
+                    number = next
+                    // A complete, valid number moves on to the expiry by itself.
+                    val full = if (Network.detect(next) == Network.AMEX) 15 else 16
+                    if (typed && next.length == full && luhnValid(next) && expiry.isEmpty()) toExpiry.requestFocus()
+                },
+                label = { Text("Card number") }, singleLine = true, modifier = Modifier.fillMaxWidth().animateContentSize(Motion.std(180)),
                 visualTransformation = CardNumberTransformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 isError = duplicate || (number.length >= 12 && !luhnOk),
-                supportingText = {
-                    Text(
-                        when {
-                            duplicate -> "This card is already saved"
-                            number.length >= 12 && !luhnOk -> "Number doesn't pass the checksum, double-check it"
-                            else -> " "
-                        },
-                    )
-                },
+                supportingText = when {
+                    duplicate -> "This card is already saved"
+                    number.length >= 12 && !luhnOk -> "Number doesn't pass the checksum, double-check it"
+                    else -> null
+                }?.let { msg -> { Text(msg) } },
             )
 
             Text("Network", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1301,11 +1388,7 @@ fun CreditEditScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PICKABLE.forEach { n ->
-                    FilterChip(
-                        selected = network == n,
-                        onClick = { picked = if (n == detected) null else n },
-                        label = { Text(n.label) },
-                    )
+                    ChoicePill(network == n, n.label) { picked = if (n == detected) null else n }
                 }
             }
             if (picked != null && detected != Network.UNKNOWN && picked != detected) {
@@ -1316,26 +1399,31 @@ fun CreditEditScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    expiry, { v -> expiry = v.filter(Char::isDigit).take(4) },
-                    label = { Text("Expiry MM/YY") }, singleLine = true, modifier = Modifier.weight(1f),
+                VaultField(
+                    expiry, { v ->
+                        val next = v.filter(Char::isDigit).take(4)
+                        val typed = next.length == expiry.length + 1
+                        expiry = next
+                        if (typed && next.length == 4 && next.take(2).toInt() in 1..12 && cvv.isEmpty()) toCvv.requestFocus()
+                    },
+                    label = { Text("Expiry MM/YY") }, singleLine = true, modifier = Modifier.weight(1f).focusRequester(toExpiry),
                     visualTransformation = ExpiryTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     isError = !expiryOk,
                 )
-                OutlinedTextField(
+                VaultField(
                     cvv, { v -> cvv = v.filter(Char::isDigit).take(cvvMax) },
-                    label = { Text("CVV") }, singleLine = true, modifier = Modifier.weight(1f),
+                    label = { Text("CVV") }, singleLine = true, modifier = Modifier.weight(1f).focusRequester(toCvv),
                     visualTransformation = if (showCvv) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     trailingIcon = {
                         IconButton(onClick = { showCvv = !showCvv }) {
-                            Icon(if (showCvv) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (showCvv) "Hide CVV" else "Show CVV")
+                            Icon(if (showCvv) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showCvv) "Hide CVV" else "Show CVV")
                         }
                     },
                 )
             }
-            OutlinedTextField(
+            VaultField(
                 holder, { holder = it }, label = { Text("Name on card") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             )
@@ -1369,7 +1457,7 @@ fun CreditEditScreen(
                 },
             )
             Text("Payment due", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(
+            VaultField(
                 dueText, { v -> dueText = v.filter(Char::isDigit).take(2) },
                 label = { Text("Due day of the month (optional)") }, placeholder = { Text("e.g. 15") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -1392,62 +1480,42 @@ fun CreditEditScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(null to "No reminder", 0 to "On the day", 1 to "1 day before", 3 to "3 days before", 5 to "5 days before", 7 to "A week before")
-                        .forEach { (d, label) -> FilterChip(selected = remind == d, onClick = { chooseReminder(d) }, label = { Text(label) }) }
+                        .forEach { (d, label) -> ChoicePill(remind == d, label) { chooseReminder(d) } }
                 }
                 if (remind != null) Text(
                     "Reminder at 10 AM. Only the card's name and due day are kept outside the encrypted vault for this, never the number.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedTextField(
+            VaultField(
                 notes, { notes = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2,
             )
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = {
-                    onSave(
-                        (existing ?: CreditCard(number = number)).copy(
-                            bank = bank.trim(), name = name.trim(), holder = holder.trim(), number = number,
-                            expMonth = if (expiry.length == 4) expMonth else null,
-                            expYear = if (expiry.length == 4) expYear else null,
-                            cvv = cvv.take(cvvMax), notes = notes.trim(),
-                            networkChoice = picked?.takeIf { it != detected },
-                            dueDay = dueDay,
-                            remindDaysBefore = if (dueDay != null) remind else null,
-                        ),
-                    )
-                },
-                enabled = canSave && (dueText.isEmpty() || dueDay != null),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) { Text("Save card") }
-            Spacer(Modifier.width(1.dp))
         }
     }
 
-    if (nfcOpen) {
-        NfcDialog(
-            onDismiss = { nfcOpen = false },
-            onOpenSettings = {
-                nfcOpen = false
-                onExternalLaunch()
-                runCatching { ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
-            },
-            onCard = { c ->
-                nfcOpen = false
-                fill(c.number, c.expMonth, c.expYear, c.holder, "Card tap")
-            },
-        )
-    }
+    NfcDialog(
+        open = nfcOpen,
+        onDismiss = { nfcOpen = false },
+        onOpenSettings = {
+            nfcOpen = false
+            onExternalLaunch()
+            runCatching { ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+        },
+        onCard = { c ->
+            nfcOpen = false
+            fill(c.number, c.expMonth, c.expYear, c.holder, "Card tap")
+        },
+    )
 }
 
 @Composable
-private fun NfcDialog(onDismiss: () -> Unit, onOpenSettings: () -> Unit, onCard: (NfcCard) -> Unit) {
+private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -> Unit, onCard: (NfcCard) -> Unit) {
     val ctx = LocalContext.current
     val activity = remember(ctx) { ctx.findActivity() }
-    val availability = remember { NfcCardReader.availability(ctx) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val availability = remember(open) { NfcCardReader.availability(ctx) }
+    var error by remember(open) { mutableStateOf<String?>(null) }
 
-    if (availability == NfcCardReader.Availability.READY && activity != null) {
+    if (open && availability == NfcCardReader.Availability.READY && activity != null) {
         DisposableEffect(activity) {
             NfcCardReader.start(activity) { r ->
                 r.onSuccess(onCard).onFailure { error = it.message ?: "Couldn't read the card. Try again." }
@@ -1456,37 +1524,51 @@ private fun NfcDialog(onDismiss: () -> Unit, onOpenSettings: () -> Unit, onCard:
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.Nfc, null) },
-        title = {
-            Text(
-                when (availability) {
-                    NfcCardReader.Availability.READY -> "Hold your card to the phone"
-                    NfcCardReader.Availability.OFF -> "NFC is off"
-                    NfcCardReader.Availability.MISSING -> "No NFC on this phone"
-                },
-            )
+    VaultDialog(
+        open, onDismiss,
+        title = when (availability) {
+            NfcCardReader.Availability.READY -> "Hold your card to the phone"
+            NfcCardReader.Availability.OFF -> "NFC is off"
+            NfcCardReader.Availability.MISSING -> "No NFC on this phone"
         },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    when (availability) {
-                        NfcCardReader.Availability.READY ->
-                            "Place a contactless card flat on the back of the phone and keep it still for a second. " +
-                                "Only the number and expiry are read (sometimes the name). No payment is made, and the CVV can't be read this way."
-                        NfcCardReader.Availability.OFF -> "Turn on NFC in Settings, then tap \"Tap card\" again."
-                        NfcCardReader.Availability.MISSING -> "This phone can't read cards by tap. Use Scan photo or type the details."
-                    },
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        buttons = {
+            TextButton(onClick = onDismiss) { Text(if (availability == NfcCardReader.Availability.READY) "Cancel" else "Close") }
+            if (availability == NfcCardReader.Availability.OFF) PrimaryButton(onClick = onOpenSettings) { Text("Open settings") }
+        },
+    ) {
+        if (availability == NfcCardReader.Availability.READY) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Contactless, null, Modifier.size(56.dp).breathe(), tint = MaterialTheme.colorScheme.primary)
             }
-        },
-        confirmButton = {
-            if (availability == NfcCardReader.Availability.OFF) TextButton(onClick = onOpenSettings) { Text("Open settings") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (availability == NfcCardReader.Availability.READY) "Cancel" else "Close") } },
-    )
+        }
+        Text(
+            when (availability) {
+                NfcCardReader.Availability.READY ->
+                    "Place a contactless card flat on the back of the phone and keep it still for a second. " +
+                        "Only the number and expiry are read (sometimes the name). No payment is made, and the CVV can't be read this way."
+                NfcCardReader.Availability.OFF -> "Turn on NFC in Settings, then tap \"Tap card\" again."
+                NfcCardReader.Availability.MISSING -> "This phone can't read cards by tap. Use Scan photo or type the details."
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** Main action of a form, always in reach above the keyboard. */
+@Composable
+internal fun SaveBar(onClick: () -> Unit, enabled: Boolean, label: String) {
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        PrimaryButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(label, style = MaterialTheme.typography.labelLarge) }
+    }
+}
+
+/** Slow fade in and out while something is being waited for. */
+@Composable
+internal fun Modifier.breathe(): Modifier {
+    val t = rememberInfiniteTransition(label = "breathe")
+    val a by t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "a")
+    return graphicsLayer { alpha = a }
 }
 
 private fun ordinal(n: Int): String = n.toString() + when {

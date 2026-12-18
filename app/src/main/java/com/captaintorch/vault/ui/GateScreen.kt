@@ -13,20 +13,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.GppBad
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +50,7 @@ sealed interface Gate {
 @Composable
 fun GateScreen(gate: Gate, onUnlock: () -> Unit, onEraseVault: () -> Unit) {
     val ctx = LocalContext.current
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    ModalBackdrop { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -73,13 +71,13 @@ fun GateScreen(gate: Gate, onUnlock: () -> Unit, onEraseVault: () -> Unit) {
                         textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(28.dp))
-                    Button(onClick = onUnlock) {
-                        Icon(Icons.Default.Fingerprint, null); Text("  Unlock")
+                    PrimaryButton(onClick = onUnlock, modifier = Modifier.widthIn(min = 180.dp)) {
+                        Icon(Icons.Rounded.Fingerprint, null); Text("  Unlock")
                     }
                 }
 
                 Gate.NoScreenLock -> {
-                    Icon(Icons.Default.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Icon(Icons.Rounded.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.secondary)
                     Spacer(Modifier.height(16.dp))
                     Text("Set a screen lock first", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(8.dp))
@@ -88,7 +86,7 @@ fun GateScreen(gate: Gate, onUnlock: () -> Unit, onEraseVault: () -> Unit) {
                         textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(28.dp))
-                    Button(onClick = {
+                    PrimaryButton(onClick = {
                         ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }) { Text("Open security settings") }
                 }
@@ -98,13 +96,14 @@ fun GateScreen(gate: Gate, onUnlock: () -> Unit, onEraseVault: () -> Unit) {
                 Gate.Unlocked -> Unit
             }
         }
-    }
+    } }
 }
 
 @Composable
 private fun BrokenContent(reason: String, onRetry: () -> Unit, onEraseVault: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
-    Icon(Icons.Default.GppBad, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.error)
+    var eraseText by remember(confirm) { mutableStateOf("") }
+    Icon(Icons.Rounded.GppBad, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.error)
     Spacer(Modifier.height(16.dp))
     Text("Vault can't be opened", style = MaterialTheme.typography.headlineSmall)
     Spacer(Modifier.height(8.dp))
@@ -116,31 +115,21 @@ private fun BrokenContent(reason: String, onRetry: () -> Unit, onEraseVault: () 
     )
     Spacer(Modifier.height(28.dp))
     // A one-off error (e.g. the phone was still locking/unlocking) must never leave Erase as the only way out.
-    Button(onClick = onRetry) {
-        Icon(Icons.Default.Fingerprint, null); Text("  Try again")
+    PrimaryButton(onClick = onRetry, modifier = Modifier.widthIn(min = 220.dp)) {
+        Icon(Icons.Rounded.Fingerprint, null); Text("  Try again")
     }
     Spacer(Modifier.height(12.dp))
-    Button(
-        onClick = { confirm = true },
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-    ) { Text("Erase vault and start fresh") }
+    PrimaryButton(onClick = { confirm = true }, modifier = Modifier.widthIn(min = 220.dp), danger = true) { Text("Erase vault and start fresh") }
 
-    if (confirm) {
-        var typed by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Erase everything?") },
-            text = {
-                Column {
-                    Text("All saved cards on this phone are deleted for good. Type ERASE to confirm.")
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(typed, { typed = it }, singleLine = true)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { confirm = false; onEraseVault() }, enabled = typed.trim() == "ERASE") { Text("Erase") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
+    VaultDialog(
+        confirm, { confirm = false }, "Erase everything?",
+        buttons = {
+            TextButton(onClick = { confirm = false }) { Text("Cancel") }
+            PrimaryButton(onClick = { confirm = false; onEraseVault() }, enabled = eraseText.trim() == "ERASE", danger = true) { Text("Erase") }
+        },
+    ) {
+        Text("All saved cards on this phone are deleted for good. Type ERASE to confirm.")
+        Spacer(Modifier.height(12.dp))
+        VaultField(eraseText, { eraseText = it }, Modifier.fillMaxWidth(), singleLine = true)
     }
 }

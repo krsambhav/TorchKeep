@@ -24,23 +24,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -163,13 +158,13 @@ object PrivacyCheck {
 @Composable
 fun PrivacyBanner(count: Int, onReview: () -> Unit, onHide: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Card(
+    Surface(
         onClick = onReview,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = cs.errorContainer, contentColor = cs.onErrorContainer),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium, color = cs.errorContainer, contentColor = cs.onErrorContainer,
     ) {
         Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Warning, null, Modifier.size(20.dp))
+            Icon(Icons.Rounded.Warning, null, Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 if (count == 1) "1 app can see your notifications, screen or clipboard"
@@ -178,7 +173,7 @@ fun PrivacyBanner(count: Int, onReview: () -> Unit, onHide: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onReview) { Text("Review", fontWeight = FontWeight.SemiBold) }
-            IconButton(onClick = onHide) { Icon(Icons.Default.Close, "Hide for now") }
+            IconButton(onClick = onHide) { Icon(Icons.Rounded.Close, "Hide for now") }
         }
     }
 }
@@ -194,9 +189,9 @@ fun PrivacyCheckScreen(onBack: () -> Unit, onToast: (String) -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultTopBar(
                 title = { Text("Phone security check") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
             )
         },
     ) { pad ->
@@ -245,7 +240,7 @@ fun PrivacyCheckScreen(onBack: () -> Unit, onToast: (String) -> Unit) {
             }
             item(key = "banner-setting") {
                 var on by remember { mutableStateOf(PrivacyCheck.bannerOn(ctx)) }
-                OutlinedCard(Modifier.fillMaxWidth()) {
+                Panel(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Warning on home screen", style = MaterialTheme.typography.titleSmall)
@@ -256,7 +251,7 @@ fun PrivacyCheckScreen(onBack: () -> Unit, onToast: (String) -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(checked = on, onCheckedChange = { on = it; PrivacyCheck.setBannerOn(ctx, it) })
+                        VaultSwitch(on, { on = it; PrivacyCheck.setBannerOn(ctx, it) }, "Warning on home screen")
                     }
                 }
             }
@@ -283,8 +278,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.Section(
     item(key = "h-$kind") {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (open.isEmpty()) Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary)
-                else Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error)
+                if (open.isEmpty()) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary)
+                else Icon(Icons.Rounded.Warning, null, tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(10.dp))
                 Text(title, style = MaterialTheme.typography.titleMedium)
             }
@@ -303,7 +298,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.Section(
     items(mine, key = { "a-${it.key}" }) { app ->
         val ctx = LocalContext.current
         val isTrusted = app.key in trusted
-        OutlinedCard(Modifier.fillMaxWidth()) {
+        Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
                 Text(app.label, style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -311,8 +306,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.Section(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(onClick = {
+                Row(Modifier.padding(top = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SoftButton(onClick = {
                         if (!PrivacyCheck.turnOff(ctx, app)) onToast("Couldn't open settings. $steps")
                     }) { Text(if (kind == PrivacyCheck.Kind.KEYBOARD) "Switch keyboard" else "Turn off") }
                     TextButton(onClick = { if (!PrivacyCheck.appInfo(ctx, app)) onToast("Couldn't open app info") }) { Text("App info") }

@@ -1,13 +1,6 @@
 package com.captaintorch.vault.ui
 
-import android.app.Activity
 import android.content.ClipData
-import android.content.res.Configuration
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -23,19 +16,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -55,112 +44,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-// ── Theme ─────────────────────────────────────────────────────────────────────
-
-val Navy = Color(0xFF2E4A7A)
-
-/** "Classic": captaintorch.in's cream page, navy cards and headings, orange for actions. */
-private val ClassicColors = lightColorScheme(
-    primary = Navy, onPrimary = Color.White,
-    primaryContainer = Color(0xFFEFF3FB), onPrimaryContainer = Color(0xFF1F3357),
-    inversePrimary = Color(0xFFA9C2EC),
-    secondary = Color(0xFFC2410C), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFEDD5), onSecondaryContainer = Color(0xFF7C2D12),
-    tertiary = Color(0xFFC2410C), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFF7ED), onTertiaryContainer = Color(0xFF7C2D12),
-    background = Color(0xFFFBF7F3), onBackground = Color(0xFF111827),
-    surface = Color(0xFFFBF7F3), onSurface = Color(0xFF111827),
-    surfaceVariant = Color(0xFFEFF3FB), onSurfaceVariant = Color(0xFF4B5563),
-    surfaceTint = Navy,
-    inverseSurface = Color(0xFF1F2937), inverseOnSurface = Color(0xFFF9FAFB),
-    error = Color(0xFFDC2626), onError = Color.White,
-    errorContainer = Color(0xFFFEF2F2), onErrorContainer = Color(0xFF991B1B),
-    outline = Color(0xFFD1D5DB), outlineVariant = Color(0xFFE5E7EB),
-    scrim = Color.Black,
-    surfaceBright = Color.White, surfaceDim = Color(0xFFF0ECE8),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
-    surfaceContainer = Color.White, surfaceContainerHigh = Color.White,
-    surfaceContainerHighest = Color(0xFFF3F4F6),
-)
-
-/** "Ember": warm dark theme from the site's deep orange and brown shades. */
-private val EmberColors = darkColorScheme(
-    primary = Color(0xFFFB923C), onPrimary = Color(0xFF1C0F06),
-    primaryContainer = Color(0xFF7C2D12), onPrimaryContainer = Color(0xFFFFEDD5),
-    inversePrimary = Color(0xFFC2410C),
-    secondary = Color(0xFFFB923C), onSecondary = Color(0xFF1C0F06),
-    secondaryContainer = Color(0xFF7C2D12), onSecondaryContainer = Color(0xFFFFEDD5),
-    tertiary = Color(0xFFFDBA74), onTertiary = Color(0xFF1C0F06),
-    tertiaryContainer = Color(0xFF5A2410), onTertiaryContainer = Color(0xFFFFEDD5),
-    background = Color(0xFF17110D), onBackground = Color(0xFFFAF5F0),
-    surface = Color(0xFF17110D), onSurface = Color(0xFFFAF5F0),
-    surfaceVariant = Color(0xFF2E2119), onSurfaceVariant = Color(0xFFC9B8A8),
-    surfaceTint = Color(0xFFFB923C),
-    inverseSurface = Color(0xFFFAF5F0), inverseOnSurface = Color(0xFF17110D),
-    error = Color(0xFFF87171), onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF7F1D1D), onErrorContainer = Color(0xFFFECACA),
-    outline = Color(0xFF5A4536), outlineVariant = Color(0xFF3A2A1F),
-    scrim = Color.Black,
-    surfaceBright = Color(0xFF3A2A1F), surfaceDim = Color(0xFF17110D),
-    surfaceContainerLowest = Color(0xFF120D0A), surfaceContainerLow = Color(0xFF1C1510),
-    surfaceContainer = Color(0xFF1F1611), surfaceContainerHigh = Color(0xFF221913),
-    surfaceContainerHighest = Color(0xFF2E2119),
-)
-
-/** Colours the Material scheme has no slot for. */
-data class VaultExtras(
-    val heroBg: Color,     // balance card / gift card header
-    val heroText: Color,
-    val heroWarn: Color,   // "expires soon" on the hero card
-    val warn: Color,       // "expires soon" on normal surfaces
-    val heroBorder: Color,
-)
-
-private val ClassicExtras = VaultExtras(
-    heroBg = Navy, heroText = Color.White, heroWarn = Color(0xFFFDBA74),
-    warn = Color(0xFFC2410C), heroBorder = Color.Transparent,
-)
-private val EmberExtras = VaultExtras(
-    heroBg = Color(0xFF221913), heroText = Color(0xFFFAF5F0), heroWarn = Color(0xFFFDBA74),
-    warn = Color(0xFFFDBA74), heroBorder = Color(0xFF3A2A1F),
-)
-
-val LocalVaultExtras = staticCompositionLocalOf { ClassicExtras }
-
-@Composable
-fun VaultTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as Activity).window
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
-            }
-        }
-    }
-    CompositionLocalProvider(LocalVaultExtras provides if (dark) EmberExtras else ClassicExtras) {
-        MaterialTheme(colorScheme = if (dark) EmberColors else ClassicColors, content = content)
-    }
-}
-
-/** Light/dark choice. Follows the phone until the user taps the toggle, then remembers it. */
-object ThemePrefs {
-    private const val FILE = "ui"
-    private const val KEY = "dark"
-
-    fun isDark(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        if (prefs.contains(KEY)) return prefs.getBoolean(KEY, false)
-        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return night == Configuration.UI_MODE_NIGHT_YES
-    }
-
-    fun setDark(context: Context, dark: Boolean) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY, dark).apply()
-    }
-}
 
 /** Non-sensitive display preferences (no card data). */
 object UiPrefs {
@@ -298,18 +181,21 @@ fun ExpiryPickerField(
     emptyText: String = "Not set",
 ) {
     var open by remember { mutableStateOf(false) }
-    OutlinedCard(onClick = { open = true }, modifier = modifier.fillMaxWidth()) {
+    Panel(modifier.fillMaxWidth(), onClick = { open = true }, color = MaterialTheme.colorScheme.surfaceVariant) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Rounded.DateRange, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value?.let(Fmt::date) ?: emptyText, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    value?.let(Fmt::date) ?: emptyText, style = MaterialTheme.typography.bodyLarge,
+                    color = if (value != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (value != null) IconButton(onClick = { onChange(null) }) { Icon(Icons.Default.Clear, "Clear date") }
+            if (value != null) IconButton(onClick = { onChange(null) }) { Icon(Icons.Rounded.Clear, "Clear date") }
         }
     }
     if (open) {

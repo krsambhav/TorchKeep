@@ -33,6 +33,7 @@ Removing the phone's screen lock destroys the KEK and the vault becomes unreadab
 - `security/Crypto.kt` key hierarchy, data cipher, session, backup crypto
 - `data/` models (credit card network detection, Luhn) and encrypted repository
 - `parse/GiftCardParser.kt` port of the website's Gift Card Extractor (`captaintorch/app/tools/gift-card/page.tsx`) plus amount, expiry, brand and Amazon claim codes; tests in `src/test`
+- `ui/Theme.kt` themes, accents and fonts; `ui/ThemeRipple.kt` theme change animation; `ui/Kit.kt` shared controls
 - `ui/` Compose screens; `MainActivity.kt` lock gate, auto-lock, unlock flow
 
 ## License
