@@ -65,6 +65,18 @@ class AppearanceTest {
         }
         assertTrue(low.joinToString("\n"), low.isEmpty())
     }
+
+    @Test fun existingUserWhoNeverToggledKeepsOriginalThemes() {
+        val a = Appearance(FakePrefs(), existingUser = true)
+        assertEquals(ThemeChoice.CLASSIC, a.resolved(systemDark = false))
+        assertEquals(ThemeChoice.EMBER, a.resolved(systemDark = true))
+    }
+
+    @Test fun freshInstallGetsNewThemes() {
+        val a = Appearance(FakePrefs())
+        assertEquals(ThemeChoice.LIGHT, a.resolved(systemDark = false))
+        assertEquals(ThemeChoice.DARK, a.resolved(systemDark = true))
+    }
 }
 
 private class FakePrefs(vararg start: Pair<String, Any>) : SharedPreferences {

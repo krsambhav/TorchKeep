@@ -69,8 +69,12 @@ enum class FontChoice(val label: String) { JAKARTA("Plus Jakarta Sans"), INTER("
 enum class TextSize(val label: String, val scale: Float) { SMALL("Small", 0.93f), NORMAL("Default", 1f), LARGE("Large", 1.12f) }
 
 /** Look of the app. Only display preferences live here, never card data. */
-class Appearance(private val prefs: SharedPreferences) {
-    constructor(context: Context) : this(context.getSharedPreferences("ui", Context.MODE_PRIVATE))
+class Appearance(private val prefs: SharedPreferences, existingUser: Boolean = false) {
+    constructor(context: Context) : this(
+        context.getSharedPreferences("ui", Context.MODE_PRIVATE),
+        // A vault from an older version means this isn't a fresh install
+        existingUser = java.io.File(context.filesDir, "vault.key").exists() || java.io.File(context.filesDir, "vault.bin").exists(),
+    )
 
     private inline fun <reified T : Enum<T>> read(key: String, fallback: T): T =
         prefs.getString(key, null)?.let { n -> enumValues<T>().find { it.name == n } } ?: fallback
@@ -82,6 +86,12 @@ class Appearance(private val prefs: SharedPreferences) {
         if (!prefs.contains("theme") && prefs.contains("dark")) {
             prefs.edit()
                 .putString("theme", (if (prefs.getBoolean("dark", false)) ThemeChoice.EMBER else ThemeChoice.CLASSIC).name)
+                .putString("theme_light", ThemeChoice.CLASSIC.name).putString("theme_dark", ThemeChoice.EMBER.name)
+                .apply()
+        } else if (!prefs.contains("theme") && existingUser) {
+            // Never touched the old switch: keep following the phone, with the original themes
+            prefs.edit()
+                .putString("theme", ThemeChoice.SYSTEM.name)
                 .putString("theme_light", ThemeChoice.CLASSIC.name).putString("theme_dark", ThemeChoice.EMBER.name)
                 .apply()
         }
