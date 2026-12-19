@@ -39,7 +39,7 @@ class WrappedKey(val iv: ByteArray, val data: ByteArray) {
     companion object {
         fun decode(b: ByteArray): WrappedKey {
             val n = b[0].toInt()
-            require(n == 12 && b.size > 1 + n) { "bad key file" }
+            require(n in 12..16 && b.size > 1 + n) { "bad key file" }
             return WrappedKey(b.copyOfRange(1, 1 + n), b.copyOfRange(1 + n, b.size))
         }
     }
