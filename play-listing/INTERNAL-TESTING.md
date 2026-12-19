@@ -46,11 +46,11 @@ Tip: in the survey, ask beta volunteers for their Play Gmail address.
 
 ## Build 29 release (prepared 2026-12-19)
 
-File: `TorchKeep-1.0.0-build29-play.aab` (made by `sign-play.ps1` from `app/build/outputs/bundle/release/app-release.aab`). No INTERNET permission.
+File: `TorchKeep-1.1.0-build29-play.aab` (made by `sign-play.ps1` from `app/build/outputs/bundle/release/app-release.aab`). No INTERNET permission.
 
 1. `powershell -ExecutionPolicy Bypass -File .\sign-play.ps1`
 2. Play Console → TorchKeep → **Production → Create new release → Upload** the build 29 file
-3. Release name: `1.0.0 (29)`
+3. Release name: `1.1.0 (29)`
 4. Release notes:
    ```
    <en-IN>

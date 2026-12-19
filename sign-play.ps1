@@ -7,8 +7,10 @@ $jdk      = "$HOME\.bubblewrap\jdk\jdk-17.0.20.1+1\bin"
 $keystore = Join-Path $PSScriptRoot '..\captaintorch-keys\android.keystore'
 $unsigned = Join-Path $PSScriptRoot 'app\build\outputs\bundle\release\app-release.aab'
 # Name the signed file after the build number in app/build.gradle.kts
-$code     = (Select-String -Path (Join-Path $PSScriptRoot 'app\build.gradle.kts') -Pattern 'versionCode = (\d+)').Matches[0].Groups[1].Value
-$signed   = Join-Path $PSScriptRoot "TorchKeep-1.0.0-build$code-play.aab"
+$gradle   = Join-Path $PSScriptRoot 'app\build.gradle.kts'
+$code     = (Select-String -Path $gradle -Pattern 'versionCode = (\d+)').Matches[0].Groups[1].Value
+$name     = (Select-String -Path $gradle -Pattern 'versionName = "([^"]+)"').Matches[0].Groups[1].Value
+$signed   = Join-Path $PSScriptRoot "TorchKeep-$name-build$code-play.aab"
 $alias    = 'android'
 
 foreach ($f in @($keystore, $unsigned)) { if (-not (Test-Path $f)) { throw "Missing: $f" } }
