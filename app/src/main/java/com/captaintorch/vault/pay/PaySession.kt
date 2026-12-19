@@ -37,7 +37,8 @@ import com.captaintorch.vault.ui.SecureClipboard
  * Deliberate, user-started exception to "decrypted data only while unlocked": the fields of ONE
  * card stay in this process's memory for at most [SESSION_MS], then are dropped. Nothing is put in
  * the notification or its intents (they only carry the field name), nothing is written to disk,
- * and the notification is hidden on the lock screen. Swiping it away ends the session at once.
+ * and the notification is hidden on the lock screen. Swiping it away, turning the screen off or
+ * "Lock now" ends the session at once, and the copied fields are overwritten in memory.
  */
 object PaySession {
     const val SESSION_MS = 60_000L
@@ -47,10 +48,19 @@ object PaySession {
     internal const val EXTRA_FIELD = "field"
     private const val END = "end"
 
+    /** Number, expiry and CVV as char arrays, overwritten with zeros when the session ends. */
     private class Fields(
-        val title: String, val last4: String, val number: String, val expiry: String?, val cvv: String,
+        val title: String, val last4: String, val number: CharArray, val expiry: CharArray?, val cvv: CharArray,
         val c1: Int, val c2: Int,
-    )
+    ) {
+        fun wipe() { number.fill('\u0000'); expiry?.fill('\u0000'); cvv.fill('\u0000') }
+    }
+
+    /** Turning the screen off ends the session at once. */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = end(context)
+    }
+    @Volatile private var listening = false
 
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var fields: Fields? = null
@@ -68,10 +78,15 @@ object PaySession {
         val design = CardDesigns.forCard(card.bank, card.name)
         val (c1, c2) = design?.let { it.c1.toInt() to it.c2.toInt() } ?: networkColors(card.network)
         copied = null
+        fields?.wipe()
         fields = Fields(
             title = card.title.ifBlank { "Card" }, last4 = card.last4,
-            number = card.number, expiry = card.expiryText, cvv = card.cvv, c1 = c1, c2 = c2,
+            number = card.number.toCharArray(), expiry = card.expiryText?.toCharArray(), cvv = card.cvv.toCharArray(), c1 = c1, c2 = c2,
         )
+        if (!listening) {
+            ContextCompat.registerReceiver(app, screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+            listening = true
+        }
         endsAt = System.currentTimeMillis() + SESSION_MS
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ end(app) }, SESSION_MS)
@@ -110,7 +125,12 @@ object PaySession {
     }
 
     fun end(c: Context) {
+        fields?.wipe()
         fields = null
+        if (listening) {
+            runCatching { c.applicationContext.unregisterReceiver(screenOff) }
+            listening = false
+        }
         copied = null
         handler.removeCallbacksAndMessages(null)
         NotificationManagerCompat.from(c.applicationContext).cancel(NOTIF_ID)
@@ -131,9 +151,9 @@ object PaySession {
             return
         }
         when (field) {
-            "number" -> { SecureClipboard.copy(c, f.number, "Card number"); copied = "Number" }
-            "expiry" -> f.expiry?.let { SecureClipboard.copy(c, it, "Expiry"); copied = "Expiry" }
-            "cvv" -> if (f.cvv.isNotEmpty()) { SecureClipboard.copy(c, f.cvv, "CVV"); copied = "CVV" }
+            "number" -> { SecureClipboard.copy(c, String(f.number), "Card number"); copied = "Number" }
+            "expiry" -> f.expiry?.let { SecureClipboard.copy(c, String(it), "Expiry"); copied = "Expiry" }
+            "cvv" -> if (f.cvv.isNotEmpty()) { SecureClipboard.copy(c, String(f.cvv), "CVV"); copied = "CVV" }
         }
         post(c.applicationContext)
     }

@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
@@ -132,6 +133,8 @@ fun VaultApp(
     strongBox: Boolean,
     autoLock: AutoLock,
     onAutoLockChange: (AutoLock) -> Unit,
+    /** False while the lock screen covers the app: it stays composed so a half-filled form survives. */
+    active: Boolean = true,
 ) {
     val data by repo.data.collectAsState()
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Home)) }
@@ -153,14 +156,25 @@ fun VaultApp(
     val focus = LocalFocusManager.current
     LaunchedEffect(stack.size) { focus.clearFocus() }
 
-    LaunchedEffect(sharedText) {
-        if (sharedText != null) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(active) {
+        if (!active) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+            privacyBannerHidden = false
+            // Only forms are kept under the lock; a card's details page is closed.
+            stack = stack.filter { it !is Screen.CreditDetail && it !is Screen.GiftDetail }
+        }
+    }
+
+    LaunchedEffect(sharedText, active) {
+        if (sharedText != null && active) {
             tab = Tab.GIFT
             stack = listOf(Screen.Home, Screen.GiftPaste(sharedText))
             onSharedConsumed()
         }
     }
-    BackHandler(enabled = stack.size > 1) { pop() }
+    BackHandler(enabled = active && stack.size > 1) { pop() }
 
     ModalBackdrop {
         Box(Modifier.fillMaxSize()) {

@@ -1098,11 +1098,9 @@ fun CreditDetailScreen(
                     FieldRow("Network", card.network.label)
                     card.nextDue()?.let { due ->
                         RowDivider()
-                        val r = card.remindDaysBefore
                         FieldRow(
                             "Payment due",
-                            "${ordinal(card.dueDay!!)} of every month · next ${due.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM"))}\n" +
-                                when (r) { null -> "No reminder"; 0 -> "Reminder on the day"; 1 -> "Reminder 1 day before"; else -> "Reminder $r days before" },
+                            dueRuleText(card) + " · next ${due.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM"))}\n" + reminderText(card),
                         )
                     }
                 }
@@ -1191,8 +1189,22 @@ fun CreditEditScreen(
     /** Network picked by hand; null = follow what the number says. */
     var picked by remember { mutableStateOf(existing?.networkChoice) }
     var dueText by remember { mutableStateOf(existing?.dueDay?.toString().orEmpty()) }
-    var remind by remember { mutableStateOf(existing?.remindDaysBefore) }
+    var fromBill by remember { mutableStateOf(existing?.dueFromBill == true) }
+    var billText by remember { mutableStateOf(existing?.billDay?.toString().orEmpty()) }
+    var afterText by remember { mutableStateOf(existing?.dueAfterBill?.toString().orEmpty()) }
+    var remind by remember { mutableStateOf(existing?.remindDays.orEmpty().toSet()) }
+    var remindAt by remember { mutableStateOf(existing?.remindAt ?: CreditCard.DEFAULT_REMIND_AT) }
+    var pickTime by remember { mutableStateOf(false) }
     val dueDay = dueText.toIntOrNull()?.takeIf { it in 1..31 }
+    val billDay = billText.toIntOrNull()?.takeIf { it in 1..31 }
+    val dueAfter = afterText.toIntOrNull()?.takeIf { it in 1..60 }
+    /** The due rule as it will be saved, or null if none (or not valid yet). */
+    val rule = if (fromBill) {
+        if (billDay != null && dueAfter != null) CreditCard(number = "", billDay = billDay, dueAfterBill = dueAfter) else null
+    } else dueDay?.let { CreditCard(number = "", dueDay = it) }
+    val dueInvalid = if (fromBill) (billText.isNotEmpty() && billDay == null) || (afterText.isNotEmpty() && dueAfter == null) ||
+        (billText.isEmpty() != afterText.isEmpty())
+    else dueText.isNotEmpty() && dueDay == null
 
     val toExpiry = remember { FocusRequester() }
     val toCvv = remember { FocusRequester() }
@@ -1204,7 +1216,11 @@ fun CreditEditScreen(
         if (!ok) fillMsg = "Notifications are off for TorchKeep, so reminders can't show. Allow them in Settings > Apps > TorchKeep."
     }
     fun chooseReminder(days: Int?) {
-        remind = days
+        remind = when {
+            days == null -> emptySet()
+            days in remind -> remind - days
+            else -> remind + days
+        }
         if (days != null && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1305,12 +1321,15 @@ fun CreditEditScreen(
                             expYear = if (expiry.length == 4) expYear else null,
                             cvv = cvv.take(cvvMax), notes = notes.trim(),
                             networkChoice = picked?.takeIf { it != detected },
-                            dueDay = dueDay,
-                            remindDaysBefore = if (dueDay != null) remind else null,
+                            dueDay = if (!fromBill) dueDay else null,
+                            billDay = if (fromBill) billDay else null,
+                            dueAfterBill = if (fromBill) dueAfter else null,
+                            remindDays = if (rule != null) remind.sorted() else emptyList(),
+                            remindAt = remindAt,
                         ),
                     )
                 },
-                enabled = canSave && (dueText.isEmpty() || dueDay != null),
+                enabled = canSave && !dueInvalid,
                 label = "Save card",
             )
         },
@@ -1460,39 +1479,108 @@ fun CreditEditScreen(
                 },
             )
             Text("Payment due", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            VaultField(
-                dueText, { v -> dueText = v.filter(Char::isDigit).take(2) },
-                label = { Text("Due day of the month (optional)") }, placeholder = { Text("e.g. 15") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                isError = dueText.isNotEmpty() && dueDay == null,
-                supportingText = {
-                    Text(
-                        when {
-                            dueText.isEmpty() -> "Set it to get a reminder before the bill is due"
-                            dueDay == null -> "Enter a day from 1 to 31"
-                            else -> CreditCard(number = "", dueDay = dueDay).nextDue()!!
-                                .format(java.time.format.DateTimeFormatter.ofPattern("'Next due:' EEE, d MMM"))
-                        },
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoicePill(!fromBill, "Same day every month") { fromBill = false }
+                ChoicePill(fromBill, "Days after bill date") { fromBill = true }
+            }
+            val nextDueText = rule?.nextDue()?.format(java.time.format.DateTimeFormatter.ofPattern("'Next due:' EEE, d MMM"))
+            if (!fromBill) {
+                VaultField(
+                    dueText, { v -> dueText = v.filter(Char::isDigit).take(2) },
+                    label = { Text("Due day of the month (optional)") }, placeholder = { Text("e.g. 15") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = dueText.isNotEmpty() && dueDay == null,
+                    supportingText = {
+                        Text(
+                            when {
+                                dueText.isEmpty() -> "Set it to get a reminder before the bill is due"
+                                dueDay == null -> "Enter a day from 1 to 31"
+                                else -> nextDueText.orEmpty()
+                            },
+                        )
+                    },
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VaultField(
+                        billText, { v -> billText = v.filter(Char::isDigit).take(2) },
+                        label = { Text("Bill day") }, placeholder = { Text("e.g. 3") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = billText.isNotEmpty() && billDay == null,
                     )
-                },
-            )
-            if (dueDay != null) {
+                    VaultField(
+                        afterText, { v -> afterText = v.filter(Char::isDigit).take(2) },
+                        label = { Text("Due after (days)") }, placeholder = { Text("e.g. 18") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = afterText.isNotEmpty() && dueAfter == null,
+                    )
+                }
+                Text(
+                    when {
+                        billText.isNotEmpty() && billDay == null -> "Bill day is a day of the month, 1 to 31"
+                        afterText.isNotEmpty() && dueAfter == null -> "Days after the bill, 1 to 60"
+                        nextDueText != null -> "$nextDueText · the date moves with the length of each month, like your bank's"
+                        else -> "For cards whose due date is a set number of days after the bill (statement) date"
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (rule != null) {
+                Text("Remind me", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(null to "No reminder", 0 to "On the day", 1 to "1 day before", 3 to "3 days before", 5 to "5 days before", 7 to "A week before")
-                        .forEach { (d, label) -> ChoicePill(remind == d, label) { chooseReminder(d) } }
+                    ChoicePill(remind.isEmpty(), "No reminder") { chooseReminder(null) }
+                    listOf(0 to "On the day", 1 to "1 day before", 2 to "2 days", 3 to "3 days", 5 to "5 days", 7 to "A week", 10 to "10 days")
+                        .forEach { (d, label) -> ChoicePill(d in remind, label) { chooseReminder(d) } }
                 }
-                if (remind != null) Text(
-                    "Reminder at 10 AM. Only the card's name and due day are kept outside the encrypted vault for this, never the number.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (remind.isNotEmpty()) {
+                    val timeText = java.time.LocalTime.of(remindAt / 60, remindAt % 60).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Pick as many as you like. Reminders at $timeText.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { pickTime = true }) { Text("Change time") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            runCatching { ctx.startActivity(com.captaintorch.vault.reminder.Reminders.soundSettings(ctx)) }
+                                .onSuccess { onExternalLaunch() }
+                        }) { Text("Reminder sound") }
+                        TextButton(onClick = {
+                            fillMsg = if (com.captaintorch.vault.reminder.Reminders.test(ctx)) "Test reminder sent. Check your notifications."
+                            else "Notifications are off for TorchKeep. Allow them in Settings > Apps > TorchKeep > Notifications."
+                        }) { Text("Send a test") }
+                    }
+                    ReminderHealth(onExternalLaunch)
+                    Text(
+                        "For reminders, only the card's name and due date rule are kept outside the vault, encrypted with a separate hardware key. Never the number.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             VaultField(
                 notes, { notes = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2,
             )
+        }
+    }
+
+    if (pickTime) {
+        val state = androidx.compose.material3.rememberTimePickerState(remindAt / 60, remindAt % 60, is24Hour = false)
+        VaultDialog(
+            true, { pickTime = false }, "Reminder time",
+            buttons = {
+                TextButton(onClick = { pickTime = false }) { Text("Cancel") }
+                TextButton(onClick = { remindAt = state.hour * 60 + state.minute; pickTime = false }) { Text("OK") }
+            },
+        ) {
+            androidx.compose.material3.TimePicker(state)
         }
     }
 
@@ -1572,6 +1660,53 @@ internal fun Modifier.breathe(): Modifier {
     val t = rememberInfiniteTransition(label = "breathe")
     val a by t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "a")
     return graphicsLayer { alpha = a }
+}
+
+private fun dueRuleText(card: CreditCard): String =
+    if (card.dueFromBill) "${card.dueAfterBill} days after the bill on the ${ordinal(card.billDay!!)}"
+    else "${ordinal(card.dueDay!!)} of every month"
+
+private fun reminderText(card: CreditCard): String {
+    val days = card.remindDays.sorted()
+    if (days.isEmpty()) return "No reminder"
+    val parts = days.map { when (it) { 0 -> "on the day"; 1 -> "1 day before"; else -> "$it days before" } }
+    val time = java.time.LocalTime.of(card.remindAt / 60, card.remindAt % 60).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+    return "Reminders " + parts.joinToString(", ") + " at $time"
+}
+
+/** Warns when the phone may delay or block reminders, with a button to fix each. */
+@Composable
+private fun ReminderHealth(onExternalLaunch: () -> Unit) {
+    val ctx = LocalContext.current
+    // Re-checked when the user comes back from Settings
+    var tick by remember { mutableStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val onTime = remember(tick) { com.captaintorch.vault.reminder.Reminders.canBeOnTime(ctx) }
+    val battery = remember(tick) { com.captaintorch.vault.reminder.Reminders.batteryRestricted(ctx) }
+    fun open(i: Intent) { runCatching { ctx.startActivity(i) }.onSuccess { onExternalLaunch() } }
+    if (!onTime) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Reminders can arrive a few minutes late. Allow \"Alarms & reminders\" to get them on time.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = {
+            open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:${ctx.packageName}")))
+        }) { Text("Allow") }
+    }
+    if (battery) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Some phones stop reminders to save battery. In App info > Battery, choose Unrestricted (on Xiaomi, Oppo and Vivo also allow Autostart).",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = {
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}")))
+        }) { Text("App info") }
+    }
 }
 
 private fun ordinal(n: Int): String = n.toString() + when {

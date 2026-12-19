@@ -23,11 +23,17 @@ Install on a phone: `~/.bubblewrap/android_sdk/platform-tools/adb install -r app
 - Vault: `files/vault.bin` = AES-256-GCM(DEK, JSON).
 - **More → Auto-lock** remembers when to lock after leaving the app. **Immediately** (default) also locks after 2 minutes idle and allows 2 minutes for selected app-launched activities such as the backup picker. **After 1 minute**, **After 5 minutes**, and **After 15 minutes** count each trip away separately. **When device locks** keeps the vault open while the screen stays on and the phone stays unlocked.
 - Turning off the screen locks the vault in every mode, even if the phone has a delayed screen lock. **Lock now** and a fresh launch always require authentication.
-- `FLAG_SECURE`, tapjacking filter, sensitive clipboard with 45 s auto-clear, 20 s auto-hide for revealed values.
+- `FLAG_SECURE`, tapjacking filter, sensitive clipboard with 45 s auto-clear (an in-app timer plus a system alarm, so it still clears if Android closes the app), 20 s auto-hide for revealed values.
+- Reminders: the card title and due rule are kept outside the vault so alarms can read them, encrypted with a separate Keystore key (`security/DeviceKey.kt`). No number, expiry or CVV.
+- Pay notification: one card's fields for at most 60 s, as char arrays zeroed when the session ends; turning the screen off or **Lock now** ends it.
 - `allowBackup=false` + data extraction rules exclude everything.
 - Backup: `.ctvault` file = `CTVAULT1 | salt | AES-GCM(PBKDF2-SHA256 600k(passphrase), JSON)`.
 
 Removing the phone's screen lock destroys the KEK and the vault becomes unreadable (by design). Restore from a backup.
+
+## Verifying a Play install
+
+See [VERIFYING.md](VERIFYING.md) to check the permissions, the signing certificate and the code of the app you installed.
 
 ## Code map
 

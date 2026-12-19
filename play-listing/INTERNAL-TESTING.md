@@ -44,6 +44,40 @@ If Play asks for setup items first (privacy policy, App access, Data safety, con
 
 Tip: in the survey, ask beta volunteers for their Play Gmail address.
 
+## Build 29 release (prepared 2026-12-19)
+
+File: `TorchKeep-1.0.0-build29-play.aab` (made by `sign-play.ps1` from `app/build/outputs/bundle/release/app-release.aab`). No INTERNET permission.
+
+1. `powershell -ExecutionPolicy Bypass -File .\sign-play.ps1`
+2. Play Console → TorchKeep → **Production → Create new release → Upload** the build 29 file
+3. Release name: `1.0.0 (29)`
+4. Release notes:
+   ```
+   <en-IN>
+   New look: themes, accent colours and text sizes (⋮ > Appearance). Choose when TorchKeep locks after you switch apps (⋮ > Auto-lock). Reminders at the time you pick, several per card, and due dates as "days after bill date", with a reminder sound setting and a test button. A half-filled card form is no longer lost when the app locks. Stronger backup encryption, reminder data now encrypted, and more reliable clipboard wiping.
+   </en-IN>
+   ```
+5. **Next → Save → Send for review**
+
+**New permission:** `SCHEDULE_EXACT_ALARM` (optional "Alarms & reminders", off until the user allows it). Play has no declaration form for it. If Play Console asks anyway, the use is: "Payment due reminders at the time the user picks."
+
+**Data safety:** no change, still "No data collected". **Privacy policy:** reminder wording updated on captaintorch.in/torchkeep/privacy (deploy the site with this release).
+
+**Store description:** in the full description, replace the "NEVER MISS A DUE DATE" block with:
+```
+📅 NEVER MISS A DUE DATE
+• Reminders at the time you choose, as many per card as you like
+• Due date as a fixed day, or a number of days after your bill date
+• Pick the reminder sound, and send a test to check it works
+• Reminders never include card numbers
+```
+and in "PRIVATE BY DESIGN" replace "Locks the moment you leave the app, and after 2 minutes without a touch" with:
+```
+• Locks when you leave the app, or after a delay you choose; turning the screen off always locks it
+```
+
+After it's live: tag the release `git tag build-29 && git push origin build-29` (VERIFYING.md refers to these tags).
+
 ## Status (2026-12-17)
 
 - **Production 1.0.0 (build 21) approved** and live in India, Singapore and the US

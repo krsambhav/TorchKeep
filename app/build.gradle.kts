@@ -13,7 +13,7 @@ android {
         // 30+: Keystore keys that accept fingerprint OR screen lock per use (CryptoObject + device credential)
         minSdk = 30
         targetSdk = 36
-        versionCode = 28
+        versionCode = 29
         versionName = "1.0.0"
         // ML Kit text recognition ships native code; phones only (keeps the APK smaller)
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

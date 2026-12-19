@@ -9,74 +9,103 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.captaintorch.vault.MainActivity
 import com.captaintorch.vault.R
 import com.captaintorch.vault.data.CreditCard
+import com.captaintorch.vault.security.DeviceKey
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.LocalDate
-import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 /**
  * Card payment due reminders.
  *
  * The vault itself can't be read in the background (its key needs the user's fingerprint or screen lock),
- * so each card with a reminder keeps a minimal plain schedule here: card title, due day, days before.
- * No number, expiry or CVV. On the lock screen the notification hides even the title.
+ * so each card with a reminder keeps a minimal schedule here: card title, due rule, reminder days and time.
+ * No number, expiry or CVV. The schedule is encrypted with [DeviceKey], a hardware key of its own.
+ * On the lock screen the notification hides even the title.
  */
 object Reminders {
     private const val PREFS = "reminders"
-    private const val KEY_ENTRIES = "entries"
+    private const val KEY_SEALED = "sealed"
+    private const val KEY_LEGACY = "entries" // plain JSON, builds 28 and earlier
     private const val KEY_FIRED = "fired"
-    private const val CHANNEL = "due_dates"
-    val NOTIFY_AT: LocalTime = LocalTime.of(10, 0)
-
-    data class Entry(val id: String, val title: String, val dueDay: Int, val daysBefore: Int) {
-        fun nextDue(today: LocalDate) = CreditCard(id = id, number = "", dueDay = dueDay).nextDue(today)!!
-    }
+    /** Notification channel. Its sound, vibration and importance are the user's to change in system settings. */
+    const val CHANNEL = "due_dates"
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun entries(c: Context): List<Entry> {
-        val arr = runCatching { JSONArray(prefs(c).getString(KEY_ENTRIES, "[]")) }.getOrDefault(JSONArray())
+    private fun encode(list: List<ReminderEntry>): String = JSONArray().apply {
+        list.forEach { e ->
+            put(JSONObject().put("id", e.id).put("title", e.title).put("days", JSONArray(e.days)).put("at", e.at).apply {
+                e.dueDay?.let { put("dueDay", it) }; e.billDay?.let { put("billDay", it) }; e.dueAfterBill?.let { put("dueAfterBill", it) }
+            })
+        }
+    }.toString()
+
+    private fun decode(json: String): List<ReminderEntry> {
+        val arr = JSONArray(json)
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            Entry(o.getString("id"), o.getString("title"), o.getInt("dueDay"), o.getInt("daysBefore"))
+            ReminderEntry(
+                id = o.getString("id"), title = o.getString("title"),
+                dueDay = if (o.has("dueDay")) o.getInt("dueDay") else null,
+                billDay = if (o.has("billDay")) o.getInt("billDay") else null,
+                dueAfterBill = if (o.has("dueAfterBill")) o.getInt("dueAfterBill") else null,
+                days = o.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.getInt(it) } }
+                    ?: listOf(o.getInt("daysBefore")), // legacy entry
+                at = o.optInt("at", CreditCard.DEFAULT_REMIND_AT),
+            )
         }
+    }
+
+    private fun save(c: Context, list: List<ReminderEntry>) {
+        val sealed = Base64.encodeToString(DeviceKey.seal(encode(list).toByteArray()), Base64.NO_WRAP)
+        prefs(c).edit().putString(KEY_SEALED, sealed).remove(KEY_LEGACY).apply()
+    }
+
+    fun entries(c: Context): List<ReminderEntry> {
+        val p = prefs(c)
+        p.getString(KEY_SEALED, null)?.let { s ->
+            return runCatching { decode(String(DeviceKey.open(Base64.decode(s, Base64.NO_WRAP)))) }.getOrDefault(emptyList())
+        }
+        // Older builds kept the schedule as plain text: move it into the encrypted form once.
+        val legacy = p.getString(KEY_LEGACY, null) ?: return emptyList()
+        val list = runCatching { decode(legacy) }.getOrDefault(emptyList())
+        runCatching { save(c, list) }
+        return list
     }
 
     /** Call whenever the vault changes (while unlocked). */
     fun sync(c: Context, cards: List<CreditCard>) {
-        val list = cards.filter { it.dueDay != null && it.remindDaysBefore != null }
-            .map { Entry(it.id, it.title, it.dueDay!!, it.remindDaysBefore!!) }
-        if (list == entries(c)) return
-        val arr = JSONArray()
-        list.forEach { e -> arr.put(JSONObject().put("id", e.id).put("title", e.title).put("dueDay", e.dueDay).put("daysBefore", e.daysBefore)) }
-        prefs(c).edit().putString(KEY_ENTRIES, arr.toString()).apply()
+        val list = cards.mapNotNull(ReminderEntry::of)
+        if (list != entries(c) || prefs(c).contains(KEY_LEGACY)) runCatching { save(c, list) }
         schedule(c)
     }
 
     fun clear(c: Context) {
         prefs(c).edit().clear().apply()
+        DeviceKey.delete()
         schedule(c)
     }
 
-    /** The dates (at [NOTIFY_AT]) when [e] should notify for its next due date: the reminder day and the due day. */
-    private fun dates(e: Entry, today: LocalDate): List<LocalDate> {
-        val due = e.nextDue(today)
-        return listOf(due.minusDays(e.daysBefore.toLong()), due).distinct()
-    }
-
-    private fun firedKey(e: Entry, date: LocalDate) = "${e.id}@$date"
-
     private fun fired(c: Context): MutableSet<String> = prefs(c).getStringSet(KEY_FIRED, emptySet())!!.toMutableSet()
 
-    /** Sets one inexact alarm for the earliest pending reminder (or now, if today's was missed while off). */
+    fun canBeOnTime(c: Context): Boolean = c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    fun batteryRestricted(c: Context): Boolean =
+        !c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
+
+    /** Sets one alarm for the earliest pending reminder (or now, if one was missed earlier today). */
     fun schedule(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(
@@ -84,55 +113,68 @@ object Reminders {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         am.cancel(pi)
-        val zone = ZoneId.systemDefault()
-        val now = System.currentTimeMillis()
-        val today = LocalDate.now()
-        val done = fired(c)
-        val next = entries(c).flatMap { e ->
-            // Look at this month's and next month's cycle so a reminder day before "today" isn't skipped
-            (dates(e, today) + dates(e, today.plusDays(1))).distinct()
-                .filter { !it.isBefore(today) && firedKey(e, it) !in done }
-        }.minOfOrNull { d ->
-            maxOf(d.atTime(NOTIFY_AT).atZone(zone).toInstant().toEpochMilli(), now + 5_000)
-        } ?: return
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi)
+        val next = ReminderPlan.nextAlarm(entries(c), LocalDateTime.now(), fired(c)) ?: return
+        val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        // On time when "Alarms & reminders" is allowed; otherwise Android may hold it back a little in Doze.
+        if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
-    /** Posts whatever is due today and not yet shown, then schedules the next one. */
+    /** Posts whatever is due now and not yet shown, then schedules the next one. */
     fun fire(c: Context) {
-        val today = LocalDate.now()
-        if (java.time.LocalTime.now().isBefore(NOTIFY_AT)) { schedule(c); return }
+        val now = LocalDateTime.now()
         val done = fired(c)
         val fmt = DateTimeFormatter.ofPattern("EEE, d MMM")
-        entries(c).forEach { e ->
-            val due = e.nextDue(today)
-            if (today !in dates(e, today) || firedKey(e, today) in done) return@forEach
-            val days = java.time.temporal.ChronoUnit.DAYS.between(today, due)
+        ReminderPlan.due(entries(c), now, done).forEach { r ->
+            val days = ChronoUnit.DAYS.between(now.toLocalDate(), r.due)
             val body = when (days) {
                 0L -> "Payment due today"
-                1L -> "Payment due tomorrow · ${due.format(fmt)}"
-                else -> "Payment due in $days days · ${due.format(fmt)}"
+                1L -> "Payment due tomorrow · ${r.due.format(fmt)}"
+                else -> "Payment due in $days days · ${r.due.format(fmt)}"
             }
-            notify(c, e, body)
-            done += firedKey(e, today)
+            notify(c, r.key.hashCode(), r.entry.title, body)
+            done += r.key
         }
-        // Keep the fired set small: only this cycle's keys matter
-        val keep = done.filter { k -> runCatching { !LocalDate.parse(k.substringAfter('@')).isBefore(today.minusDays(40)) }.getOrDefault(false) }.toSet()
+        // Keep the shown set small: only recent keys matter
+        val cutoff = now.toLocalDate().minusDays(70)
+        val keep = done.filter { k -> runCatching { !java.time.LocalDate.parse(k.substringAfter('@')).isBefore(cutoff) }.getOrDefault(false) }.toSet()
         prefs(c).edit().putStringSet(KEY_FIRED, keep).apply()
         schedule(c)
     }
 
-    private fun notify(c: Context, e: Entry, body: String) {
-        if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    fun ensureChannel(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Card due dates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Card due dates", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Reminders before a credit card payment is due"
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             })
         }
+    }
+
+    /** System screen for the reminder channel: sound (tone), vibration, pop-up. */
+    fun soundSettings(c: Context): Intent {
+        ensureChannel(c)
+        return Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL)
+    }
+
+    /** Shows a sample reminder now. Returns false if notifications are off. */
+    fun test(c: Context): Boolean {
+        if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        if (!NotificationManagerCompat.from(c).areNotificationsEnabled()) return false
+        val ch = c.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
+        if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
+        notify(c, 4100, "Test reminder", "This is how a payment reminder will look and sound")
+        return true
+    }
+
+    private fun notify(c: Context, id: Int, title: String, body: String) {
+        if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        ensureChannel(c)
         val open = PendingIntent.getActivity(
-            c, e.id.hashCode(), Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            c, id, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val public = NotificationCompat.Builder(c, CHANNEL)
@@ -142,15 +184,17 @@ object Reminders {
             .build()
         val n = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(e.title)
+            .setColor(0xFFEA580C.toInt())
+            .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
-        runCatching { NotificationManagerCompat.from(c).notify(e.id.hashCode(), n) }
+        runCatching { NotificationManagerCompat.from(c).notify(id, n) }
     }
 }
 
@@ -158,7 +202,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Reminders.fire(context)
 }
 
-/** Alarms are cleared on reboot, time change or app update; set the next one again. */
+/** Alarms are cleared on reboot, time change, app update or "Alarms & reminders" being allowed; set the next one again. */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Reminders.schedule(context)
 }

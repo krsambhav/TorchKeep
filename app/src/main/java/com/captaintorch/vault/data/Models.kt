@@ -61,15 +61,35 @@ data class CreditCard(
     val pinned: Boolean = false,
     /** Payment due day of the month (1..31; clamped to the month's last day). */
     val dueDay: Int? = null,
-    /** Remind this many days before the due date (0 = on the day); null = no reminder. */
-    val remindDaysBefore: Int? = null,
+    /** Reminders, in days before the due date (0 = on the day). Empty = no reminder. */
+    val remindDays: List<Int> = emptyList(),
+    /** Bill (statement) day of the month. With [dueAfterBill] it decides the due date instead of [dueDay]. */
+    val billDay: Int? = null,
+    /** Payment is due this many days after the bill date. */
+    val dueAfterBill: Int? = null,
+    /** Time of day for reminders, in minutes after midnight. */
+    val remindAt: Int = DEFAULT_REMIND_AT,
 ) {
+    val dueFromBill: Boolean get() = billDay != null && dueAfterBill != null
+    val hasDue: Boolean get() = dueFromBill || dueDay != null
+
     /** Next payment due date on or after [today]. */
     fun nextDue(today: LocalDate = LocalDate.now()): LocalDate? {
+        fun inMonth(m: LocalDate, d: Int) = m.withDayOfMonth(minOf(d, m.lengthOfMonth()))
+        val first = today.withDayOfMonth(1)
+        if (billDay != null && dueAfterBill != null) {
+            // A bill from up to a few months back can still be due; take the earliest due date not yet passed.
+            val months = (dueAfterBill / 28) + 2
+            return (-months..1).map { inMonth(first.plusMonths(it.toLong()), billDay).plusDays(dueAfterBill.toLong()) }
+                .filter { !it.isBefore(today) }.minOrNull()
+        }
         val d = dueDay ?: return null
-        fun inMonth(m: LocalDate) = m.withDayOfMonth(minOf(d, m.lengthOfMonth()))
-        val thisMonth = inMonth(today.withDayOfMonth(1))
-        return if (!thisMonth.isBefore(today)) thisMonth else inMonth(today.withDayOfMonth(1).plusMonths(1))
+        val thisMonth = inMonth(first, d)
+        return if (!thisMonth.isBefore(today)) thisMonth else inMonth(first.plusMonths(1), d)
+    }
+
+    companion object {
+        const val DEFAULT_REMIND_AT = 10 * 60
     }
 
     val network: Network get() = networkChoice ?: Network.detect(number)
@@ -132,7 +152,13 @@ object VaultJson {
                     put("cvv", c.cvv); put("notes", c.notes); put("addedAt", c.addedAt)
                     c.networkChoice?.let { put("network", it.name) }
                     if (c.pinned) put("pinned", true)
-                    c.dueDay?.let { put("dueDay", it) }; c.remindDaysBefore?.let { put("remindDaysBefore", it) }
+                    c.dueDay?.let { put("dueDay", it) }
+                    if (c.remindDays.isNotEmpty()) {
+                        put("remindDays", JSONArray(c.remindDays))
+                        put("remindDaysBefore", c.remindDays.max()) // read by versions before multiple reminders
+                    }
+                    c.billDay?.let { put("billDay", it) }; c.dueAfterBill?.let { put("dueAfterBill", it) }
+                    if (c.remindAt != CreditCard.DEFAULT_REMIND_AT) put("remindAt", c.remindAt)
                 })
             }
         })
@@ -166,7 +192,11 @@ object VaultJson {
                         ?.let { n -> Network.entries.find { it.name == n } },
                     pinned = c.optBoolean("pinned"),
                     dueDay = if (c.has("dueDay")) c.getInt("dueDay").coerceIn(1, 31) else null,
-                    remindDaysBefore = if (c.has("remindDaysBefore")) c.getInt("remindDaysBefore") else null,
+                    remindDays = c.optJSONArray("remindDays")?.let { a -> (0 until a.length()).map { a.getInt(it) } }
+                        ?: (if (c.has("remindDaysBefore")) listOf(c.getInt("remindDaysBefore")) else emptyList()),
+                    billDay = if (c.has("billDay")) c.getInt("billDay").coerceIn(1, 31) else null,
+                    dueAfterBill = if (c.has("dueAfterBill")) c.getInt("dueAfterBill").coerceIn(1, 60) else null,
+                    remindAt = c.optInt("remindAt", CreditCard.DEFAULT_REMIND_AT).coerceIn(0, 24 * 60 - 1),
                 )
             },
             giftCards = (0 until gc.length()).map { i ->

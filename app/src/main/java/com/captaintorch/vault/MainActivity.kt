@@ -28,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -75,6 +77,14 @@ class MainActivity : FragmentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val scheduledLock = Runnable { lock() }
+
+    /**
+     * The app's screens stay alive under the lock screen, so leaving TorchKeep (to copy a CVV from the
+     * bank app, say) doesn't throw away a half-filled form. Held in memory only, never written to disk,
+     * and dropped after DRAFT_KEEP_MS locked, on "Lock now", or when the vault is erased.
+     */
+    private var appAlive by mutableStateOf(false)
+    private val dropDraft = Runnable { appAlive = false }
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             // Android may deliver only the wake event after caching the background app.
@@ -92,6 +102,9 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
 
         repo = VaultRepository(applicationContext)
+        // Re-arm reminders every launch: some phones drop app alarms after a swipe-away or force stop.
+        runCatching { com.captaintorch.vault.reminder.Reminders.schedule(applicationContext) }
+        com.captaintorch.vault.ui.SecureClipboard.clearIfOverdue(applicationContext)
         keyguard = getSystemService(KeyguardManager::class.java)
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), authCallback)
         sharedText = sharedTextFrom(intent)
@@ -110,20 +123,30 @@ class MainActivity : FragmentActivity() {
                             val g = gate
                             if (g != Gate.Unlocked) lastGate = g
                             // Locking removes the vault from the screen in the same frame; only the gate is animated.
-                            if (g == Gate.Unlocked) VaultApp(
-                                repo = repo,
-                                sharedText = sharedText,
-                                onSharedConsumed = { sharedText = null },
-                                onLock = ::lock,
-                                onExternalLaunch = { externalPending = true },
-                                autoLock = autoLock,
-                                onAutoLockChange = {
-                                    autoLock = it
-                                    UiPrefs.setAutoLock(this@MainActivity, it)
-                                    restartIdleTimer()
-                                },
-                                strongBox = KeyManager.isStrongBox(),
-                            )
+                            val active = g == Gate.Unlocked
+                            if (appAlive) Box(
+                                if (active) Modifier.fillMaxSize()
+                                else Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics {},
+                            ) {
+                                VaultApp(
+                                    repo = repo,
+                                    sharedText = sharedText,
+                                    onSharedConsumed = { sharedText = null },
+                                    onLock = {
+                                        com.captaintorch.vault.pay.PaySession.end(this@MainActivity)
+                                        lock(keepDraft = false)
+                                    },
+                                    onExternalLaunch = { externalPending = true },
+                                    autoLock = autoLock,
+                                    onAutoLockChange = {
+                                        autoLock = it
+                                        UiPrefs.setAutoLock(this@MainActivity, it)
+                                        restartIdleTimer()
+                                    },
+                                    strongBox = KeyManager.isStrongBox(),
+                                    active = active,
+                                )
+                            }
                             AnimatedVisibility(
                                 g != Gate.Unlocked,
                                 enter = fadeIn(Motion.std(160)),
@@ -133,6 +156,7 @@ class MainActivity : FragmentActivity() {
                                     gate = lastGate,
                                     onUnlock = ::startUnlock,
                                     onEraseVault = {
+                                        appAlive = false
                                         repo.wipeAll()
                                         gate = if (keyguard.isDeviceSecure) Gate.Locked else Gate.NoScreenLock
                                     },
@@ -193,7 +217,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(screenReceiver)
-        lock()
+        handler.removeCallbacks(dropDraft)
+        lock(keepDraft = false)
         super.onDestroy()
     }
 
@@ -202,7 +227,7 @@ class MainActivity : FragmentActivity() {
         if (started && autoLock == AutoLock.IMMEDIATELY) handler.postDelayed(scheduledLock, IDLE_LOCK_MS)
     }
 
-    private fun lock() {
+    private fun lock(keepDraft: Boolean = true) {
         handler.removeCallbacks(scheduledLock)
         externalPending = false
         stoppedAt = null
@@ -212,7 +237,11 @@ class MainActivity : FragmentActivity() {
         Session.close()
         repo.clearMemory()
         ripple.clear()
-        if (gate == Gate.Unlocked) gate = Gate.Locked
+        if (gate == Gate.Unlocked) {
+            gate = Gate.Locked
+            handler.removeCallbacks(dropDraft)
+            if (keepDraft) handler.postDelayed(dropDraft, DRAFT_KEEP_MS) else appAlive = false
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -279,6 +308,8 @@ class MainActivity : FragmentActivity() {
                 }
                 Session.open(dek)
                 repo.load()
+                handler.removeCallbacks(dropDraft)
+                appAlive = true
                 gate = Gate.Unlocked
                 restartIdleTimer()
             } catch (e: Exception) {
@@ -298,6 +329,7 @@ class MainActivity : FragmentActivity() {
     }
 
     companion object {
+        private const val DRAFT_KEEP_MS = 10 * 60_000L
         private const val IDLE_LOCK_MS = 2 * 60_000L
     }
 }

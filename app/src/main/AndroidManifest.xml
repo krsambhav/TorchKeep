@@ -9,9 +9,11 @@
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- Card payment due reminders (only the card title and due day are kept outside the vault) -->
+    <!-- Card payment due reminders (card title and due rule, encrypted with a separate hardware key) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Optional "Alarms & reminders" access, so reminders arrive on the minute; off unless the user allows it -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- ML Kit / Play services libraries declare these; strip them so the app stays fully offline -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
@@ -57,12 +59,15 @@
         <receiver android:name=".reminder.ReminderReceiver" android:exported="false" />
         <!-- Copy buttons of the "Pay" notification (PaySession) -->
         <receiver android:name=".pay.PayCopyReceiver" android:exported="false" />
+        <!-- Clears copied card details even if Android closed the app in the meantime -->
+        <receiver android:name=".ui.ClipClearReceiver" android:exported="false" />
         <receiver android:name=".reminder.RescheduleReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 

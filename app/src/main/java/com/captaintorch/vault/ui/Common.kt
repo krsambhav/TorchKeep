@@ -1,6 +1,10 @@
 package com.captaintorch.vault.ui
 
 import com.captaintorch.vault.security.AutoLock
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Intent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -124,6 +128,8 @@ fun Long.toUtcDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.U
 object SecureClipboard {
     private const val LABEL = "TorchKeep"
     private const val CLEAR_AFTER_MS = 45_000L
+    private const val PREFS = "clip"
+    private const val KEY_CLEAR_AT = "clear_at"
     private val handler = Handler(Looper.getMainLooper())
 
     fun copy(context: Context, text: String, what: String) {
@@ -138,14 +144,49 @@ object SecureClipboard {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             Toast.makeText(app, "$what copied · clipboard clears in 45s", Toast.LENGTH_SHORT).show()
         }
+        val at = System.currentTimeMillis() + CLEAR_AFTER_MS
+        // Two timers: this one while the app is running, and a system alarm in case Android
+        // closes the app before it fires. Only the time is stored, never what was copied.
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_CLEAR_AT, at).apply()
+        runCatching {
+            val am = app.getSystemService(AlarmManager::class.java)
+            if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(app))
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(app))
+        }
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({
-            runCatching {
-                val d = cm.primaryClipDescription
-                if (d == null || d.label == LABEL) cm.clearPrimaryClip()
-            }
-        }, CLEAR_AFTER_MS)
+        handler.postDelayed({ clear(app) }, CLEAR_AFTER_MS)
     }
+
+    private fun alarm(app: Context) = PendingIntent.getBroadcast(
+        app, 7, Intent(app, ClipClearReceiver::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** Clears TorchKeep's copy, if one is still due to be cleared. */
+    fun clear(context: Context) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_CLEAR_AT)) return
+        prefs.edit().remove(KEY_CLEAR_AT).apply()
+        handler.removeCallbacksAndMessages(null)
+        runCatching { app.getSystemService(AlarmManager::class.java).cancel(alarm(app)) }
+        runCatching {
+            val cm = app.getSystemService(ClipboardManager::class.java)
+            // In the background Android hides the clip's label (null): clear anyway, it is most likely ours.
+            val d = cm.primaryClipDescription
+            if (d == null || d.label == LABEL) cm.clearPrimaryClip()
+        }
+    }
+
+    /** On app start: clear a copy whose 45 s ran out while the app was closed. */
+    fun clearIfOverdue(context: Context) {
+        val at = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_CLEAR_AT, Long.MAX_VALUE)
+        if (System.currentTimeMillis() >= at) clear(context)
+    }
+}
+
+class ClipClearReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = SecureClipboard.clear(context)
 }
 
 // ── Visual transformations ──────────────────────────────────────────────────
