@@ -21,7 +21,8 @@ Install on a phone: `~/.bubblewrap/android_sdk/platform-tools/adb install -r app
 - KEK: AES-256 in Android Keystore (StrongBox when present), `setUserAuthenticationParameters(0, BIOMETRIC_STRONG | DEVICE_CREDENTIAL)`, `setUnlockedDeviceRequired`. Every unlock is a BiometricPrompt bound to a CryptoObject.
 - DEK: random AES-256 key, stored only wrapped by the KEK (`files/vault.key`), in memory only while unlocked, zeroed on lock.
 - Vault: `files/vault.bin` = AES-256-GCM(DEK, JSON).
-- Locks on leaving the app (2 min grace only for the backup file picker) and after 2 min idle.
+- **More → Auto-lock** remembers when to lock after leaving the app. **Immediately** (default) also locks after 2 minutes idle and allows 2 minutes for selected app-launched activities such as the backup picker. **After 1 minute**, **After 5 minutes**, and **After 15 minutes** count each trip away separately. **When device locks** keeps the vault open while the screen stays on and the phone stays unlocked.
+- Turning off the screen locks the vault in every mode, even if the phone has a delayed screen lock. **Lock now** and a fresh launch always require authentication.
 - `FLAG_SECURE`, tapjacking filter, sensitive clipboard with 45 s auto-clear, 20 s auto-hide for revealed values.
 - `allowBackup=false` + data extraction rules exclude everything.
 - Backup: `.ctvault` file = `CTVAULT1 | salt | AES-GCM(PBKDF2-SHA256 600k(passphrase), JSON)`.

@@ -1,10 +1,14 @@
 package com.captaintorch.vault
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.view.WindowManager
@@ -19,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.captaintorch.vault.data.VaultRepository
+import com.captaintorch.vault.security.AutoLock
 import com.captaintorch.vault.security.DataCipher
 import com.captaintorch.vault.security.KeyManager
 import com.captaintorch.vault.security.KeyMissingException
@@ -27,8 +32,10 @@ import com.captaintorch.vault.security.WrappedKey
 import com.captaintorch.vault.ui.Gate
 import com.captaintorch.vault.ui.GateScreen
 import com.captaintorch.vault.ui.ThemePrefs
+import com.captaintorch.vault.ui.UiPrefs
 import com.captaintorch.vault.ui.VaultApp
 import com.captaintorch.vault.ui.VaultTheme
+import javax.crypto.Cipher
 
 class MainActivity : FragmentActivity() {
 
@@ -39,15 +46,25 @@ class MainActivity : FragmentActivity() {
     private var gate by mutableStateOf<Gate>(Gate.Locked)
     private var sharedText by mutableStateOf<String?>(null)
     private var dark by mutableStateOf(false)
+    private var autoLock by mutableStateOf(AutoLock.IMMEDIATELY)
 
     private var pendingWrapped: WrappedKey? = null
+    private var pendingCipher: Cipher? = null
+    private var started = false
     private var externalPending = false
-    private var externalStoppedAt = 0L
+    private var stoppedAt: Long? = null
     /** Unlock was asked for while the phone itself was still locked: run it once the phone is unlocked. */
     private var unlockWhenReady = false
 
     private val handler = Handler(Looper.getMainLooper())
-    private val idleLock = Runnable { lock() }
+    private val scheduledLock = Runnable { lock() }
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // Android may deliver only the wake event after caching the background app.
+            if (intent.action == Intent.ACTION_SCREEN_OFF ||
+                (intent.action == Intent.ACTION_SCREEN_ON && gate == Gate.Unlocked)) lock()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +81,9 @@ class MainActivity : FragmentActivity() {
         gate = if (keyguard.isDeviceSecure) Gate.Locked else Gate.NoScreenLock
 
         dark = ThemePrefs.isDark(this)
+        autoLock = UiPrefs.autoLock(this)
+        val screenEvents = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
+        ContextCompat.registerReceiver(this, screenReceiver, screenEvents, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         setContent {
             VaultTheme(dark = dark) {
@@ -73,7 +93,13 @@ class MainActivity : FragmentActivity() {
                         sharedText = sharedText,
                         onSharedConsumed = { sharedText = null },
                         onLock = ::lock,
-                        onExternalLaunch = ::markExternalLaunch,
+                        onExternalLaunch = { externalPending = true },
+                        autoLock = autoLock,
+                        onAutoLockChange = {
+                            autoLock = it
+                            UiPrefs.setAutoLock(this, it)
+                            restartIdleTimer()
+                        },
                         strongBox = KeyManager.isStrongBox(),
                         dark = dark,
                         onToggleTheme = {
@@ -108,17 +134,31 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        started = true
         if (gate == Gate.NoScreenLock && keyguard.isDeviceSecure) gate = Gate.Locked
-        if (externalPending) {
-            externalPending = false
-            if (SystemClock.elapsedRealtime() - externalStoppedAt > EXTERNAL_GRACE_MS) lock()
+        if (gate == Gate.Unlocked) {
+            val expired = stoppedAt?.let { autoLock.isExpired(SystemClock.elapsedRealtime() - it, externalPending) } == true
+            if (expired || keyguard.isDeviceLocked || !getSystemService(PowerManager::class.java).isInteractive) lock()
+            else restartIdleTimer()
         }
+        stoppedAt = null
+        externalPending = false
     }
 
     override fun onStop() {
+        started = false
+        handler.removeCallbacks(scheduledLock)
         super.onStop()
-        if (isChangingConfigurations) return
-        if (externalPending) externalStoppedAt = SystemClock.elapsedRealtime() else lock()
+        if (gate != Gate.Unlocked) return
+        stoppedAt = SystemClock.elapsedRealtime()
+        val delay = autoLock.delayMs(externalPending) ?: return
+        if (delay == 0L) lock() else handler.postDelayed(scheduledLock, delay)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        externalPending = false
+        if (gate == Gate.Unlocked && keyguard.isDeviceLocked) lock()
     }
 
     override fun onUserInteraction() {
@@ -127,24 +167,23 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(idleLock)
-        if (isFinishing) lock()
+        unregisterReceiver(screenReceiver)
+        lock()
         super.onDestroy()
     }
 
-    /** The file picker for backups is another app; don't lock while it's open (2 min grace). */
-    private fun markExternalLaunch() {
-        externalPending = true
-        externalStoppedAt = SystemClock.elapsedRealtime()
-    }
-
     private fun restartIdleTimer() {
-        handler.removeCallbacks(idleLock)
-        handler.postDelayed(idleLock, IDLE_LOCK_MS)
+        handler.removeCallbacks(scheduledLock)
+        if (started && autoLock == AutoLock.IMMEDIATELY) handler.postDelayed(scheduledLock, IDLE_LOCK_MS)
     }
 
     private fun lock() {
-        handler.removeCallbacks(idleLock)
+        handler.removeCallbacks(scheduledLock)
+        externalPending = false
+        stoppedAt = null
+        pendingCipher = null
+        pendingWrapped = null
+        unlockWhenReady = false
         Session.close()
         repo.clearMemory()
         if (gate == Gate.Unlocked) gate = Gate.Locked
@@ -159,6 +198,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun startUnlock() {
+        if (!started || !getSystemService(PowerManager::class.java).isInteractive) return
         if (!keyguard.isDeviceSecure) { gate = Gate.NoScreenLock; return }
         // The vault key only works while the phone is unlocked (setUnlockedDeviceRequired). Waking the
         // screen can show this activity a moment before the lock screen is gone: wait instead of failing.
@@ -185,6 +225,7 @@ class MainActivity : FragmentActivity() {
             gate = Gate.Broken("Couldn't prepare the secure key: ${e.javaClass.simpleName}"); return
         }
         pendingWrapped = wrapped
+        pendingCipher = cipher
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock TorchKeep")
             .setSubtitle("Your cards stay encrypted on this phone")
@@ -196,6 +237,9 @@ class MainActivity : FragmentActivity() {
     private val authCallback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
             val cipher = result.cryptoObject?.cipher ?: return
+            if (cipher !== pendingCipher || !started || keyguard.isDeviceLocked ||
+                !getSystemService(PowerManager::class.java).isInteractive) return
+            pendingCipher = null
             try {
                 val wrapped = pendingWrapped
                 val dek = if (wrapped != null) {
@@ -229,6 +273,5 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         private const val IDLE_LOCK_MS = 2 * 60_000L
-        private const val EXTERNAL_GRACE_MS = 2 * 60_000L
     }
 }

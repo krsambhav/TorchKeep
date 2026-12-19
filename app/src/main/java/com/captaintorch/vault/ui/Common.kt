@@ -1,5 +1,7 @@
 package com.captaintorch.vault.ui
 
+import com.captaintorch.vault.security.AutoLock
+
 import android.app.Activity
 import android.content.ClipData
 import android.content.res.Configuration
@@ -166,6 +168,14 @@ object ThemePrefs {
 object UiPrefs {
     private const val FILE = "ui"
     private const val COMPACT = "compact_cards"
+    private const val AUTO_LOCK = "auto_lock"
+
+    fun autoLock(context: Context): AutoLock =
+        AutoLock.fromName(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(AUTO_LOCK, null))
+
+    fun setAutoLock(context: Context, mode: AutoLock) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(AUTO_LOCK, mode.name).apply()
+    }
 
     fun compactCards(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(COMPACT, false)

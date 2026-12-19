@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -66,11 +71,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.captaintorch.vault.data.VaultJson
 import com.captaintorch.vault.data.VaultRepository
+import com.captaintorch.vault.security.AutoLock
 import com.captaintorch.vault.security.BackupCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -99,6 +106,8 @@ fun VaultApp(
     onLock: () -> Unit,
     onExternalLaunch: () -> Unit,
     strongBox: Boolean,
+    autoLock: AutoLock,
+    onAutoLockChange: (AutoLock) -> Unit,
     dark: Boolean,
     onToggleTheme: () -> Unit,
 ) {
@@ -130,6 +139,7 @@ fun VaultApp(
         Screen.Home -> HomeScreen(
             repo = repo, tab = tab, onTab = { tab = it }, snackbar = snackbar,
             onLock = onLock, onExternalLaunch = onExternalLaunch, onToast = ::toast,
+            autoLock = autoLock, onAutoLockChange = onAutoLockChange,
             dark = dark, onToggleTheme = onToggleTheme,
             onSecurity = { push(Screen.Security) },
             onSupport = { push(Screen.Support) },
@@ -204,6 +214,8 @@ private fun HomeScreen(
     onLock: () -> Unit,
     onExternalLaunch: () -> Unit,
     onToast: (String) -> Unit,
+    autoLock: AutoLock,
+    onAutoLockChange: (AutoLock) -> Unit,
     dark: Boolean,
     onToggleTheme: () -> Unit,
     onSecurity: () -> Unit,
@@ -222,6 +234,7 @@ private fun HomeScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
+    var showAutoLock by remember { mutableStateOf(false) }
     val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     val privacyIssues = remember(focused) { if (PrivacyCheck.bannerOn(ctx)) PrivacyCheck.pending(ctx).size else 0 }
 
@@ -267,6 +280,11 @@ private fun HomeScreen(
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
+                            text = { Text("Auto-lock") },
+                            leadingIcon = { Icon(Icons.Default.Lock, null) },
+                            onClick = { menu = false; showAutoLock = true },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Export encrypted backup") },
                             leadingIcon = { Icon(Icons.Default.Backup, null) },
                             onClick = { menu = false; askExportPass = true },
@@ -291,8 +309,8 @@ private fun HomeScreen(
                             leadingIcon = { Icon(Icons.Default.BugReport, null) },
                             onClick = {
                                 menu = false
-                                onExternalLaunch()
-                                if (!openBugReport(ctx)) onToast("No email app found. Write to $SUPPORT_EMAIL")
+                                if (openBugReport(ctx)) onExternalLaunch()
+                                else onToast("No email app found. Write to $SUPPORT_EMAIL")
                             },
                         )
                         DropdownMenuItem(
@@ -337,6 +355,38 @@ private fun HomeScreen(
             )
             Tab.GIFT -> GiftListContent(data.giftCards, pad, onAddGift, onOpenGift, onTogglePin = { repo.upsertGift(it.copy(pinned = !it.pinned)) })
         }
+    }
+
+    if (showAutoLock) {
+        AlertDialog(
+            onDismissRequest = { showAutoLock = false },
+            title = { Text("Auto-lock") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Choose when to lock after leaving TorchKeep. Turning off the screen always locks the vault, even if your phone locks later.")
+                    Column(Modifier.selectableGroup()) {
+                        AutoLock.entries.forEach { mode ->
+                            Row(
+                                Modifier.fillMaxWidth().selectable(
+                                    selected = mode == autoLock,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        onAutoLockChange(mode)
+                                        showAutoLock = false
+                                    },
+                                ).padding(vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = mode == autoLock, onClick = null)
+                                Spacer(Modifier.width(12.dp))
+                                Text(mode.label)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAutoLock = false }) { Text("Close") } },
+        )
     }
 
     if (askExportPass) {
@@ -481,7 +531,7 @@ private fun SecurityScreen(strongBox: Boolean, onBack: () -> Unit) {
         "Hardware-backed key" to (if (strongBox) "Your vault key lives in this phone's StrongBox secure chip." else "Your vault key lives in this phone's Trusted Execution Environment (secure hardware)."),
         "Unlock every time" to "The hardware key works only after a fresh fingerprint or screen-lock check, and only while the phone is unlocked.",
         "AES-256-GCM encryption" to "All cards are stored in one encrypted file. The decryption key exists in memory only while the vault is open.",
-        "Auto-lock" to "Locks the moment you leave the app, and after 2 minutes without a touch.",
+        "Auto-lock" to "More → Auto-lock sets how long the vault stays open while you're away. Immediately also locks after 2 minutes without a touch and allows 2 minutes for selected app-launched activities. Turning off the screen locks the vault with every setting.",
         "No screenshots" to "Screenshots and screen recording are blocked, and the app shows blank in Recents.",
         "Clipboard hygiene" to "Copied numbers are marked sensitive (hidden from previews) and wiped after 45 seconds.",
         "Hidden from screen readers" to "On Android 14+, apps with accessibility access can't read TorchKeep's screen. Real assistive tools like TalkBack still work.",

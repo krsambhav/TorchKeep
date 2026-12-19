@@ -1140,8 +1140,11 @@ fun CreditEditScreen(
     fun chooseReminder(days: Int?) {
         remind = days
         if (days != null && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            onExternalLaunch()
-            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                fillMsg = "Notifications are off for TorchKeep. Allow them in Settings > Apps > TorchKeep."
+            }
         }
     }
 
@@ -1209,8 +1212,8 @@ fun CreditEditScreen(
         dir.listFiles()?.forEach { it.delete() } // leftovers from an interrupted scan
         val f = File(dir, "card-${System.nanoTime()}.jpg")
         cameraFile = f
-        onExternalLaunch()
         runCatching { takePhoto.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.scans", f)) }
+            .onSuccess { onExternalLaunch() }
             .onFailure { cameraFile = null; fillMsg = "No camera app found." }
     }
 
@@ -1429,8 +1432,8 @@ fun CreditEditScreen(
             onDismiss = { nfcOpen = false },
             onOpenSettings = {
                 nfcOpen = false
-                onExternalLaunch()
                 runCatching { ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                    .onSuccess { onExternalLaunch() }
             },
             onCard = { c ->
                 nfcOpen = false

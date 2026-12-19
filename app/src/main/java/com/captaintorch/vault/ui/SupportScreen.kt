@@ -56,8 +56,7 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     fun launch(intent: Intent, fail: String) {
-        onExternalLaunch()
-        if (runCatching { ctx.startActivity(intent) }.isFailure) onToast(fail)
+        if (runCatching { ctx.startActivity(intent) }.isSuccess) onExternalLaunch() else onToast(fail)
     }
 
     Scaffold(
@@ -89,12 +88,11 @@ fun SupportScreen(onBack: () -> Unit, onExternalLaunch: () -> Unit, onToast: (St
             }
             item {
                 SupportAction(Icons.Default.Star, "Rate on Google Play", "A quick rating helps other people find a safe card vault.") {
-                    onExternalLaunch()
                     // Play Store app first, then the web listing in a browser
                     val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=in.captaintorch.vault"))
                     if (runCatching { ctx.startActivity(market) }.isFailure &&
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PLAY_URL))) }.isFailure
-                    ) onToast("Couldn't open Google Play")
+                    ) onToast("Couldn't open Google Play") else onExternalLaunch()
                 }
             }
             item {
