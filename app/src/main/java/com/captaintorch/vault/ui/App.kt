@@ -162,8 +162,9 @@ fun VaultApp(
             focus.clearFocus(force = true)
             keyboard?.hide()
             privacyBannerHidden = false
-            // Only forms are kept under the lock; a card's details page is closed.
-            stack = stack.filter { it !is Screen.CreditDetail && it !is Screen.GiftDetail }
+            // Only forms are kept under the lock: a card's details page on top is closed. One under an
+            // edit form stays, since changing the stack below would rebuild the form, empty.
+            stack = stack.dropLastWhile { it is Screen.CreditDetail || it is Screen.GiftDetail }
         }
     }
 
