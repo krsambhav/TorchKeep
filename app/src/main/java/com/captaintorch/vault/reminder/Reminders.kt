@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
@@ -100,7 +101,11 @@ object Reminders {
 
     private fun fired(c: Context): MutableSet<String> = prefs(c).getStringSet(KEY_FIRED, emptySet())!!.toMutableSet()
 
-    fun canBeOnTime(c: Context): Boolean = c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    /** Android 11 has no "Alarms & reminders" switch: exact alarms are always allowed there. */
+    fun exactAllowed(am: AlarmManager): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+
+    fun canBeOnTime(c: Context): Boolean = exactAllowed(c.getSystemService(AlarmManager::class.java))
 
     fun batteryRestricted(c: Context): Boolean =
         !c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
@@ -116,7 +121,7 @@ object Reminders {
         val next = ReminderPlan.nextAlarm(entries(c), LocalDateTime.now(), fired(c)) ?: return
         val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         // On time when "Alarms & reminders" is allowed; otherwise Android may hold it back a little in Doze.
-        if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        if (exactAllowed(am)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 

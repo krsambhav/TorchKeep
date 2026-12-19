@@ -150,7 +150,7 @@ object SecureClipboard {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_CLEAR_AT, at).apply()
         runCatching {
             val am = app.getSystemService(AlarmManager::class.java)
-            if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(app))
+            if (com.captaintorch.vault.reminder.Reminders.exactAllowed(am)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(app))
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(app))
         }
         handler.removeCallbacksAndMessages(null)

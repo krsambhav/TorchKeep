@@ -139,7 +139,8 @@ object PaySession {
     internal fun onAction(c: Context, field: String?) {
         if (field == END) { end(c); return }
         val f = fields
-        if (f == null) {
+        // The 60 s timer can run late if Android froze the app; the time check still ends the session.
+        if (f == null || System.currentTimeMillis() > endsAt) {
             end(c)
             Toast.makeText(c, "Pay session ended. Open TorchKeep and tap Pay again.", Toast.LENGTH_SHORT).show()
             return
@@ -207,6 +208,7 @@ object PaySession {
             .addAction(copyAction(c, "Number", "number", 1))
         if (f.expiry != null) b.addAction(copyAction(c, "Expiry", "expiry", 2))
         if (f.cvv.isNotEmpty()) b.addAction(copyAction(c, "CVV", "cvv", 3))
+        if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         return runCatching { NotificationManagerCompat.from(c).notify(NOTIF_ID, b.build()); true }.getOrDefault(false)
     }
 }

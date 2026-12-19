@@ -78,6 +78,8 @@ object KeyManager {
 
     /** True when the key lives in a dedicated secure chip (StrongBox), not just the TEE. */
     fun isStrongBox(): Boolean = runCatching {
+        // Android 11 can't report the security level; treat it as TEE.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return false
         val key = keyStore().getKey(ALIAS, null) as? SecretKey ?: return false
         val factory = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore")
         val info = factory.getKeySpec(key, android.security.keystore.KeyInfo::class.java)
