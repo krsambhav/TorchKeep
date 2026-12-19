@@ -4,18 +4,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Notes
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,18 +35,18 @@ fun NotesSection(notes: String, onSave: (String) -> Unit, modifier: Modifier = M
     var editing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    OutlinedCard(modifier.fillMaxWidth()) {
+    Panel(modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Filled.Notes, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.AutoMirrored.Rounded.Notes, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("  Notes", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (notes.isBlank()) {
                     TextButton(onClick = { editing = true }) {
-                        Icon(Icons.Default.Add, null); Text(" Add note")
+                        Icon(Icons.Rounded.Add, null); Text(" Add note")
                     }
                 } else {
-                    IconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, "Edit note") }
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete note") }
+                    IconButton(onClick = { editing = true }) { Icon(Icons.Rounded.Edit, "Edit note", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete note", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
             Text(
@@ -60,32 +58,26 @@ fun NotesSection(notes: String, onSave: (String) -> Unit, modifier: Modifier = M
         }
     }
 
-    if (editing) {
-        var text by remember { mutableStateOf(notes) }
-        AlertDialog(
-            onDismissRequest = { editing = false },
-            title = { Text(if (notes.isBlank()) "Add note" else "Edit note") },
-            text = {
-                OutlinedTextField(
-                    text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 4, maxLines = 10,
-                    placeholder = { Text("Bill due on the 5th · 5X on SmartBuy · lounge 2/quarter") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { onSave(text.trim()); editing = false }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+    var text by remember(editing) { mutableStateOf(notes) }
+    VaultDialog(
+        editing, { editing = false }, if (notes.isBlank()) "Add note" else "Edit note",
+        buttons = {
+            TextButton(onClick = { editing = false }) { Text("Cancel") }
+            PrimaryButton(onClick = { onSave(text.trim()); editing = false }) { Text("Save") }
+        },
+    ) {
+        VaultField(
+            text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 4, maxLines = 10,
+            placeholder = { Text("Bill due on the 5th · 5X on SmartBuy · lounge 2/quarter") },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
     }
 
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this note?") },
-            text = { Text("Only the note is removed. The card stays saved.") },
-            confirmButton = { TextButton(onClick = { onSave(""); confirmDelete = false }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
-    }
+    VaultDialog(
+        confirmDelete, { confirmDelete = false }, "Delete this note?",
+        buttons = {
+            TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            PrimaryButton(onClick = { onSave(""); confirmDelete = false }, danger = true) { Text("Delete") }
+        },
+    ) { Text("Only the note is removed. The card stays saved.") }
 }

@@ -2,11 +2,16 @@
 
 package com.captaintorch.vault.ui
 
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.foundation.layout.IntrinsicSize
 import android.content.ClipboardManager
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,44 +22,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,10 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -85,7 +74,7 @@ import java.time.temporal.ChronoUnit
 
 
 @Composable
-private fun StatusText(card: GiftCard) {
+private fun StatusText(card: GiftCard, onHero: Boolean = false) {
     val today = LocalDate.now()
     val (text, color) = when (card.status(today)) {
         GiftStatus.USED -> "Used" to MaterialTheme.colorScheme.onSurfaceVariant
@@ -96,13 +85,15 @@ private fun StatusText(card: GiftCard) {
         }
         GiftStatus.ACTIVE -> (card.expiry?.let { "Valid till ${Fmt.date(it)}" } ?: "No expiry set") to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Text(text, color = color, style = MaterialTheme.typography.labelMedium)
+    val x = LocalVaultExtras.current
+    val shade = if (!onHero) color else if (card.status(today) == GiftStatus.EXPIRING) x.heroWarn else x.heroText.copy(alpha = 0.8f)
+    Text(text, color = shade, style = MaterialTheme.typography.labelMedium)
 }
 
 private enum class GiftFilter(val label: String) { ACTIVE("Active"), EXPIRED("Expired"), USED("Used"), ALL("All") }
 
 @Composable
-fun GiftListContent(cards: List<GiftCard>, pad: PaddingValues, onAdd: () -> Unit, onOpen: (String) -> Unit, onTogglePin: (GiftCard) -> Unit = {}) {
+fun GiftListContent(cards: List<GiftCard>, pad: PaddingValues, onAdd: () -> Unit, onOpen: (String) -> Unit, onTogglePin: (GiftCard) -> Unit = {}, active: Boolean = true) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(GiftFilter.ACTIVE) }
     val today = LocalDate.now()
@@ -137,42 +128,50 @@ fun GiftListContent(cards: List<GiftCard>, pad: PaddingValues, onAdd: () -> Unit
     }
 
     val ctx = LocalContext.current
+    val listState = rememberLazyListState()
+    val entrance = rememberListEntrance(start = active)
+    val entranceOrder = groups.values.flatten().withIndex().associate { (i, c) -> c.id to i + 1 }
     Box(Modifier.fillMaxSize().padding(pad)) {
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)) {
+        LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = LocalVaultExtras.current.heroBg, contentColor = LocalVaultExtras.current.heroText),
-                    border = BorderStroke(1.dp, LocalVaultExtras.current.heroBorder),
-                    modifier = Modifier.fillMaxWidth(),
+                Surface(
+                    color = LocalVaultExtras.current.heroBg, contentColor = LocalVaultExtras.current.heroText,
+                    shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().enterIn(entrance, 0),
                 ) {
                     Column(Modifier.padding(18.dp)) {
-                        Text("Active balance", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
-                        Text(Fmt.money(total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text("${live.size} active card${if (live.size == 1) "" else "s"}", color = Color.White.copy(alpha = 0.8f))
+                        Text("Active balance", style = MaterialTheme.typography.labelLarge, color = LocalVaultExtras.current.heroText.copy(alpha = 0.8f))
+                        Text(Fmt.money(total), style = MaterialTheme.typography.headlineMedium)
+                        Text(style = MaterialTheme.typography.bodyMedium, text = "${live.size} active card${if (live.size == 1) "" else "s"}", color = LocalVaultExtras.current.heroText.copy(alpha = 0.8f))
                         if (expiring > 0) {
                             Spacer(Modifier.height(6.dp))
-                            Text("⚠ $expiring expire within 30 days", color = LocalVaultExtras.current.heroWarn, fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Schedule, null, Modifier.size(16.dp), tint = LocalVaultExtras.current.heroWarn)
+                                Spacer(Modifier.width(6.dp))
+                                Text("$expiring expire${if (expiring == 1) "s" else ""} within 30 days", color = LocalVaultExtras.current.heroWarn, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                VaultField(
                     query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    placeholder = { Text("Search brand, code or note") },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    placeholder = { Text("Search brand, code or note", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } },
+                    shape = RoundedCornerShape(14.dp),
                 )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                    items(GiftFilter.entries) { f ->
-                        FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text(f.label) })
-                    }
-                }
+                Segmented(GiftFilter.entries.map { Segment(it, it.label) }, filter, { filter = it }, Modifier.fillMaxWidth().padding(top = 10.dp))
             }
             if (visible.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.CardGiftcard, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text(if (cards.isEmpty()) "No gift cards yet" else "Nothing here", style = MaterialTheme.typography.titleLarge)
+                        Icon(Icons.Rounded.CardGiftcard, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(16.dp))
+                        Text(when {
+                                cards.isEmpty() -> "No gift cards yet"
+                                q.isNotEmpty() -> "No gift card matches \"$q\""
+                                else -> "No ${filter.label.lowercase()} gift cards"
+                            }, style = MaterialTheme.typography.titleLarge)
                         if (cards.isEmpty()) Text(
                             "Paste an email or SMS with codes and PINs, or share it to TorchKeep from any app.",
                             textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -183,33 +182,33 @@ fun GiftListContent(cards: List<GiftCard>, pad: PaddingValues, onAdd: () -> Unit
             groups.forEach { (brand, list) ->
                 item(key = "h-$brand") {
                     val sum = list.filter { it in live }.sumOf { it.amount ?: 0.0 }
-                    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (brand == PINNED) Icon(Icons.Filled.PushPin, null, Modifier.size(18.dp).padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(brand, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (sum > 0) Text(Fmt.money(sum), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Row(Modifier.animateItem().fillMaxWidth().padding(start = 6.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (brand == PINNED) Icon(Icons.Rounded.PushPin, null, Modifier.padding(end = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(brand, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (sum > 0) Text(Fmt.money(sum), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(10.dp))
                         // Every card shown under this brand (respects the current filter and search), one "CARD PIN" per line
-                        CopyButton("Copy all ${list.size}", small = true, modifier = Modifier.width(IntrinsicSize.Max)) {
+                        CopyButton("Copy all ${list.size}", modifier = Modifier.width(IntrinsicSize.Max)) {
                             SecureClipboard.copy(ctx, list.joinToString("\n") { it.cardPinLine() }, "${list.size} $brand card${if (list.size == 1) "" else "s"}")
                         }
                     }
                 }
                 items(list, key = { it.id }) { c ->
-                    OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onOpen(c.id) }) {
+                    Panel(Modifier.animateItem().enterIn(entrance, entranceOrder[c.id] ?: 0).fillMaxWidth().padding(vertical = 4.dp), onClick = { onOpen(c.id) }) {
                         Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                if (brand == PINNED && c.brand.isNotBlank()) Text(c.brand, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                Text(Fmt.maskedNumber(c.cardNumber), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+                                if (brand == PINNED && c.brand.isNotBlank()) Text(c.brand, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(Fmt.maskedNumber(c.cardNumber), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 2.dp))
                                 StatusText(c)
-                                if (c.notes.isNotBlank()) Text(c.notes, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                if (c.notes.isNotBlank()) Text(c.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            c.amount?.let { Text(Fmt.money(it), style = MaterialTheme.typography.titleMedium) }
+                            c.amount?.let { Spacer(Modifier.width(12.dp)); Text(Fmt.money(it), style = MaterialTheme.typography.titleMedium) }
                         }
                         FitRow(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), spacing = 6.dp, lastAtEnd = true) {
-                            CopyButton("Number", small = true, modifier = Modifier) { SecureClipboard.copy(ctx, c.cardNumber, "Card number") }
-                            CopyButton("PIN", small = true, modifier = Modifier, enabled = c.pin.isNotEmpty()) { SecureClipboard.copy(ctx, c.pin, "PIN") }
-                            CopyButton("All", small = true, modifier = Modifier) { SecureClipboard.copy(ctx, c.cardPinLine(), "Card and PIN") }
-                            PinButton(c.pinned, small = true) { onTogglePin(c) }
+                            CopyButton("Number") { SecureClipboard.copy(ctx, c.cardNumber, "Card number") }
+                            CopyButton("PIN", enabled = c.pin.isNotEmpty()) { SecureClipboard.copy(ctx, c.pin, "PIN") }
+                            CopyButton("All") { SecureClipboard.copy(ctx, c.cardPinLine(), "Card and PIN") }
+                            PinButton(c.pinned) { onTogglePin(c) }
                         }
                     }
                 }
@@ -219,8 +218,11 @@ fun GiftListContent(cards: List<GiftCard>, pad: PaddingValues, onAdd: () -> Unit
             containerColor = MaterialTheme.colorScheme.secondary,
             contentColor = MaterialTheme.colorScheme.onSecondary,
             onClick = onAdd,
-            icon = { Icon(Icons.Default.ContentPaste, null) },
+            icon = { Icon(Icons.Rounded.ContentPaste, "Add gift cards") },
             text = { Text("Add gift cards") },
+            expanded = rememberFabExpanded(listState),
+            shape = RoundedCornerShape(18.dp),
+            elevation = FloatingActionButtonDefaults.elevation(3.dp, 1.dp, 3.dp, 3.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }
@@ -258,15 +260,15 @@ fun GiftPasteScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultTopBar(
                 title = { Text("Add gift cards") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                 actions = { TextButton(onClick = onManual) { Text("Add manually") } },
             )
         },
         bottomBar = {
-            if (result.cards.isNotEmpty()) Surface(tonalElevation = 3.dp) {
-                Button(
+            if (result.cards.isNotEmpty()) {
+                SaveBar(
                     onClick = {
                         val cards = result.cards.mapNotNull { p ->
                             val d = draftOf(p)
@@ -282,18 +284,18 @@ fun GiftPasteScreen(
                         onSave(cards)
                     },
                     enabled = selectedCount > 0,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp).height(52.dp),
-                ) { Text("Save $selectedCount card${if (selectedCount == 1) "" else "s"}") }
+                    label = "Save $selectedCount card${if (selectedCount == 1) "" else "s"}",
+                )
             }
         },
     ) { pad ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad).imePadding(),
-            contentPadding = PaddingValues(16.dp),
+            Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                OutlinedTextField(
+                VaultField(
                     text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5, maxLines = 10,
                     label = { Text("Paste email, SMS or order page") },
                     placeholder = { Text("Card Number: 5010100012345678  PIN: 123456\nValid till 31 Dec 2027") },
@@ -303,7 +305,7 @@ fun GiftPasteScreen(
                         val cm = ctx.getSystemService(ClipboardManager::class.java)
                         cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.let { text = it }
                     }) {
-                        Icon(Icons.Default.ContentPaste, null); Text("  Paste from clipboard")
+                        Icon(Icons.Rounded.ContentPaste, null); Text("  Paste from clipboard")
                     }
                     Spacer(Modifier.weight(1f))
                     if (text.isNotEmpty()) TextButton(onClick = { text = ""; drafts.clear() }) { Text("Clear") }
@@ -325,21 +327,21 @@ fun GiftPasteScreen(
 
             if (result.cards.isNotEmpty()) {
                 item {
-                    OutlinedCard(Modifier.fillMaxWidth()) {
+                    Panel(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Applies to all cards", style = MaterialTheme.typography.titleSmall)
-                            OutlinedTextField(
+                            VaultField(
                                 brand, { brand = it; brandTouched = true }, label = { Text("Brand") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                             )
-                            OutlinedTextField(
+                            VaultField(
                                 batchAmount, { batchAmount = it }, label = { Text("Amount ₹ (fills empty ones)") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             )
                             ExpiryPickerField(batchExpiry, { batchExpiry = it }, "Expiry (fills empty ones)")
-                            OutlinedTextField(
+                            VaultField(
                                 notes, { notes = it }, label = { Text("Note, e.g. bought via SmartBuy") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                             )
@@ -353,24 +355,23 @@ fun GiftPasteScreen(
                 items(result.cards, key = { it.cardNumber }) { p ->
                     val d = draftOf(p)
                     val dup = p.cardNumber.uppercase() in existingNumbers
-                    OutlinedCard(Modifier.fillMaxWidth()) {
+                    Panel(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(d.selected, { drafts[p.cardNumber] = d.copy(selected = it) })
                                 Column(Modifier.weight(1f)) {
-                                    Text(Fmt.cardNumber(p.cardNumber), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
+                                    Text(Fmt.cardNumber(p.cardNumber), style = MaterialTheme.typography.titleMedium)
                                     if (dup) Text("Already in your vault", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
+                                VaultField(
                                     d.pin, { drafts[p.cardNumber] = d.copy(pin = it.trim()) },
                                     label = { Text(if (d.pin.isEmpty()) "PIN (not found)" else "PIN") },
                                     singleLine = true, modifier = Modifier.weight(1f),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                                 )
-                                OutlinedTextField(
+                                VaultField(
                                     d.amount, { drafts[p.cardNumber] = d.copy(amount = it) },
                                     label = { Text("Amount ₹") }, singleLine = true, modifier = Modifier.weight(1f),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -404,63 +405,58 @@ fun GiftDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(card.brand) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            VaultTopBar(
+                title = { Text(card.brand, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                 actions = {
-                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit") }
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") }
+                    IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, "Edit") }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete") }
                 },
             )
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = LocalVaultExtras.current.heroBg, contentColor = LocalVaultExtras.current.heroText),
-                    border = BorderStroke(1.dp, LocalVaultExtras.current.heroBorder),
-                modifier = Modifier.fillMaxWidth(),
+            Surface(
+                color = LocalVaultExtras.current.heroBg, contentColor = LocalVaultExtras.current.heroText,
+                shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(20.dp)) {
-                    Text(card.brand, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(card.amount?.let(Fmt::money) ?: "Amount not set", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(card.amount?.let(Fmt::money) ?: "Amount not set", style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(4.dp))
-                    StatusText(card)
+                    StatusText(card, onHero = true)
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    FieldRow("Card number / code", Fmt.cardNumber(card.cardNumber), monospace = true) {
-                        IconButton(onClick = { SecureClipboard.copy(ctx, card.cardNumber, "Code") }) { Icon(Icons.Default.ContentCopy, "Copy code") }
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    FieldRow("Card number / code", Fmt.cardNumber(card.cardNumber), digits = true) {
+                        CopyIcon("Copy code") { SecureClipboard.copy(ctx, card.cardNumber, "Code") }
                     }
                     if (card.pin.isNotEmpty()) {
-                        HorizontalDivider()
-                        FieldRow("PIN", if (showPin) card.pin else "•".repeat(card.pin.length), monospace = true) {
-                            TextButton(onClick = { showPin = !showPin }) { Text(if (showPin) "Hide" else "Show") }
-                            IconButton(onClick = { SecureClipboard.copy(ctx, card.pin, "PIN") }) { Icon(Icons.Default.ContentCopy, "Copy PIN") }
+                        RowDivider()
+                        FieldRow("PIN", if (showPin) card.pin else "•".repeat(card.pin.length), digits = true) {
+                            RevealIcon(showPin, "PIN") { showPin = !showPin }
+                            CopyIcon("Copy PIN") { SecureClipboard.copy(ctx, card.pin, "PIN") }
                         }
                     }
-                    card.expiry?.let { HorizontalDivider(); FieldRow("Expiry", Fmt.date(it)) }
+                    card.expiry?.let { RowDivider(); FieldRow("Expiry", Fmt.date(it)) }
                 }
             }
             Spacer(Modifier.height(12.dp))
             NotesSection(card.notes, onSaveNotes)
             Spacer(Modifier.height(16.dp))
-            if (card.used) OutlinedButton(onClick = onToggleUsed, modifier = Modifier.fillMaxWidth()) { Text("Mark as not used") }
-            else Button(onClick = onToggleUsed, modifier = Modifier.fillMaxWidth()) { Text("Mark as used") }
+            if (card.used) SoftButton(onClick = onToggleUsed, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Mark as not used") }
+            else PrimaryButton(onClick = onToggleUsed, modifier = Modifier.fillMaxWidth()) { Text("Mark as used") }
         }
     }
 
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this gift card?") },
-            text = { Text("${card.brand} ${Fmt.maskedNumber(card.cardNumber)} will be removed from this phone.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
-    }
+    VaultDialog(
+        confirmDelete, { confirmDelete = false }, "Delete this gift card?",
+        buttons = {
+            TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            PrimaryButton(onClick = { confirmDelete = false; onDelete() }, danger = true) { Text("Delete") }
+        },
+    ) { Text("${card.brand} ${Fmt.maskedNumber(card.cardNumber)} will be removed from this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable
@@ -474,41 +470,13 @@ fun GiftEditScreen(existing: GiftCard?, onBack: () -> Unit, onSave: (GiftCard) -
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultTopBar(
                 title = { Text(if (existing == null) "Add gift card" else "Edit gift card") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
             )
         },
-    ) { pad ->
-        Column(
-            Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedTextField(
-                brand, { brand = it }, label = { Text("Brand") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            )
-            OutlinedTextField(
-                number, { number = it.replace(" ", "").uppercase() }, label = { Text("Card number / code") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    pin, { pin = it.trim() }, label = { Text("PIN") }, singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                )
-                OutlinedTextField(
-                    amount, { amount = it }, label = { Text("Amount ₹") }, singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-            }
-            ExpiryPickerField(expiry, { expiry = it }, "Expiry")
-            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-            Spacer(Modifier.height(4.dp))
-            Button(
+        bottomBar = {
+            SaveBar(
                 onClick = {
                     onSave(
                         (existing ?: GiftCard(brand = "", cardNumber = number)).copy(
@@ -518,9 +486,35 @@ fun GiftEditScreen(existing: GiftCard?, onBack: () -> Unit, onSave: (GiftCard) -
                     )
                 },
                 enabled = number.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) { Text("Save gift card") }
-            Spacer(Modifier.width(1.dp))
+                label = "Save gift card",
+            )
+        },
+    ) { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            VaultField(
+                brand, { brand = it }, label = { Text("Brand") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+            )
+            VaultField(
+                number, { number = it.replace(" ", "").uppercase() }, label = { Text("Card number / code") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VaultField(
+                    pin, { pin = it.trim() }, label = { Text("PIN") }, singleLine = true, modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    )
+                VaultField(
+                    amount, { amount = it }, label = { Text("Amount ₹") }, singleLine = true, modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+            ExpiryPickerField(expiry, { expiry = it }, "Expiry")
+            VaultField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
         }
     }
 }

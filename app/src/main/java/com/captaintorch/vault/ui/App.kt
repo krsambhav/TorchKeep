@@ -2,9 +2,37 @@
 
 package com.captaintorch.vault.ui
 
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Favorite
 import android.net.Uri
+import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,23 +54,19 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,19 +74,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +96,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.captaintorch.vault.data.VaultJson
 import com.captaintorch.vault.data.VaultRepository
@@ -94,6 +117,7 @@ sealed interface Screen {
     data object Security : Screen
     data object Support : Screen
     data object PrivacyCheck : Screen
+    data object Appearance : Screen
 }
 
 enum class Tab { CREDIT, GIFT }
@@ -108,8 +132,6 @@ fun VaultApp(
     strongBox: Boolean,
     autoLock: AutoLock,
     onAutoLockChange: (AutoLock) -> Unit,
-    dark: Boolean,
-    onToggleTheme: () -> Unit,
 ) {
     val data by repo.data.collectAsState()
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Home)) }
@@ -124,7 +146,12 @@ fun VaultApp(
     fun push(s: Screen) { stack = stack + s }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     fun home() { stack = listOf(Screen.Home) }
-    fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
+    fun toast(msg: String) {
+        snackbar.currentSnackbarData?.dismiss() // the newest message replaces the last one instead of queueing
+        scope.launch { snackbar.showSnackbar(msg) }
+    }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(stack.size) { focus.clearFocus() }
 
     LaunchedEffect(sharedText) {
         if (sharedText != null) {
@@ -135,89 +162,134 @@ fun VaultApp(
     }
     BackHandler(enabled = stack.size > 1) { pop() }
 
-    when (val s = stack.last()) {
-        Screen.Home -> HomeScreen(
-            repo = repo, tab = tab, onTab = { tab = it }, snackbar = snackbar,
-            onLock = onLock, onExternalLaunch = onExternalLaunch, onToast = ::toast,
-            autoLock = autoLock, onAutoLockChange = onAutoLockChange,
-            dark = dark, onToggleTheme = onToggleTheme,
-            onSecurity = { push(Screen.Security) },
-            onSupport = { push(Screen.Support) },
-            onPrivacyCheck = { push(Screen.PrivacyCheck) },
-            privacyBannerHidden = privacyBannerHidden,
-            onHidePrivacyBanner = { privacyBannerHidden = true },
-            onAddCredit = { push(Screen.CreditEdit(null)) },
-            onOpenCredit = { push(Screen.CreditDetail(it)) },
-            onAddGift = { push(Screen.GiftPaste("")) },
-            onOpenGift = { push(Screen.GiftDetail(it)) },
-            newCardId = newCardId,
-            onNewCardShown = { newCardId = null },
-        )
+    ModalBackdrop {
+        Box(Modifier.fillMaxSize()) {
+            val pages = updateTransition(stack, label = "pages")
+            // Home stays alive under the pages, so scroll position, search and filters are still there on return.
+            val covered = pages.currentState.size > 1 && pages.targetState.size > 1
+            val drift by pages.animateFloat({ tween(if (targetState.size > 1) 340 else 280, easing = Motion.page) }, label = "drift") { if (it.size > 1) 1f else 0f }
+            Box(
+                (if (covered) Modifier.fillMaxSize().drawWithContent { }.clearAndSetSemantics { } else Modifier.fillMaxSize())
+                    .graphicsLayer { translationX = -size.width * 0.2f * drift },
+            ) {
+                HomeScreen(
+                    repo = repo, tab = tab, onTab = { tab = it },
+                    onLock = onLock, onExternalLaunch = onExternalLaunch, onToast = ::toast,
+                    autoLock = autoLock, onAutoLockChange = onAutoLockChange,
+                    onAppearance = { push(Screen.Appearance) },
+                    onSecurity = { push(Screen.Security) },
+                    onSupport = { push(Screen.Support) },
+                    onPrivacyCheck = { push(Screen.PrivacyCheck) },
+                    privacyBannerHidden = privacyBannerHidden,
+                    onHidePrivacyBanner = { privacyBannerHidden = true },
+                    onAddCredit = { push(Screen.CreditEdit(null)) },
+                    onOpenCredit = { push(Screen.CreditDetail(it)) },
+                    onAddGift = { push(Screen.GiftPaste("")) },
+                    onOpenGift = { push(Screen.GiftDetail(it)) },
+                    newCardId = newCardId,
+                    onNewCardShown = { newCardId = null },
+                )
+            }
+            pages.AnimatedContent(
+                Modifier.fillMaxSize(),
+                contentKey = { it.size to it.last() },
+                transitionSpec = {
+                    // The upper page slides over the one below, which drifts a little the same way; Back is the reverse, slightly quicker.
+                    val forward = targetState.size >= initialState.size
+                    val move = tween<IntOffset>(if (forward) 340 else 280, easing = Motion.page)
+                    val change = if (forward) slideInHorizontally(move) { it } togetherWith slideOutHorizontally(move) { -it / 5 }
+                    else slideInHorizontally(move) { -it / 5 } togetherWith slideOutHorizontally(move) { it }
+                    change.targetContentZIndex = targetState.size.toFloat()
+                    change using null
+                },
+            ) { here ->
+                // A page that is already leaving ignores further taps on Back.
+                fun close() { if (here == stack) pop() }
+                when (val s = here.last()) {
+                    Screen.Home -> Unit
 
-        is Screen.CreditDetail -> data.creditCards.find { it.id == s.id }?.let { card ->
-            CreditDetailScreen(
-                card = card, onBack = ::pop, onEdit = { push(Screen.CreditEdit(card.id)) },
-                onDelete = { repo.deleteCredit(card.id); pop(); toast("Card deleted") },
-                onSaveNotes = { n -> repo.upsertCredit(card.copy(notes = n)) },
-                onTogglePin = { repo.upsertCredit(card.copy(pinned = !card.pinned)) },
-            )
-        } ?: LaunchedEffect(Unit) { pop() }
+                    is Screen.CreditDetail -> Held(data.creditCards.find { it.id == s.id }, ::close) { card ->
+                        CreditDetailScreen(
+                            card = card, onBack = ::close, onEdit = { push(Screen.CreditEdit(card.id)) },
+                            onDelete = { repo.deleteCredit(card.id); close(); toast("Card deleted") },
+                            onSaveNotes = { n -> repo.upsertCredit(card.copy(notes = n)) },
+                            onTogglePin = { repo.upsertCredit(card.copy(pinned = !card.pinned)) },
+                        )
+                    }
 
-        is Screen.CreditEdit -> CreditEditScreen(
-            existing = s.id?.let { id -> data.creditCards.find { it.id == id } },
-            allCards = data.creditCards,
-            onBack = ::pop,
-            onSave = { card ->
-                val isNew = data.creditCards.none { it.id == card.id }
-                repo.upsertCredit(card)
-                if (isNew) { tab = Tab.CREDIT; newCardId = card.id }
-                pop(); toast("Card saved")
-            },
-            onExternalLaunch = onExternalLaunch,
-        )
+                    is Screen.CreditEdit -> {
+                        // As they were when the form opened: a card saved here must not be reported as its own duplicate.
+                        val before = remember { data.creditCards }
+                        CreditEditScreen(
+                            existing = s.id?.let { id -> before.find { it.id == id } },
+                            allCards = before,
+                            onBack = ::close,
+                            onSave = { card ->
+                                if (here == stack) {
+                                    val isNew = data.creditCards.none { it.id == card.id }
+                                    repo.upsertCredit(card)
+                                    if (isNew) { tab = Tab.CREDIT; newCardId = card.id }
+                                    close(); toast("Card saved")
+                                }
+                            },
+                            onExternalLaunch = onExternalLaunch,
+                        )
+                    }
 
-        is Screen.GiftPaste -> GiftPasteScreen(
-            initialText = s.text,
-            existingNumbers = data.giftCards.map { it.cardNumber.uppercase() }.toSet(),
-            onBack = ::pop,
-            onManual = { stack = stack.dropLast(1) + Screen.GiftEdit(null) },
-            onSave = { cards -> repo.addGifts(cards); tab = Tab.GIFT; home(); toast("Saved ${cards.size} gift card${if (cards.size == 1) "" else "s"}") },
-        )
+                    is Screen.GiftPaste -> GiftPasteScreen(
+                        initialText = s.text,
+                        existingNumbers = remember { data.giftCards.map { it.cardNumber.uppercase() }.toSet() },
+                        onBack = ::close,
+                        onManual = { if (here == stack) stack = stack.dropLast(1) + Screen.GiftEdit(null) },
+                        onSave = { cards ->
+                            if (here == stack) {
+                                repo.addGifts(cards); tab = Tab.GIFT; home()
+                                toast("Saved ${cards.size} gift card${if (cards.size == 1) "" else "s"}")
+                            }
+                        },
+                    )
 
-        is Screen.GiftDetail -> data.giftCards.find { it.id == s.id }?.let { card ->
-            GiftDetailScreen(
-                card = card, onBack = ::pop, onEdit = { push(Screen.GiftEdit(card.id)) },
-                onToggleUsed = { repo.upsertGift(card.copy(used = !card.used)) },
-                onDelete = { repo.deleteGift(card.id); pop(); toast("Gift card deleted") },
-                onSaveNotes = { n -> repo.upsertGift(card.copy(notes = n)) },
-            )
-        } ?: LaunchedEffect(Unit) { pop() }
+                    is Screen.GiftDetail -> Held(data.giftCards.find { it.id == s.id }, ::close) { card ->
+                        GiftDetailScreen(
+                            card = card, onBack = ::close, onEdit = { push(Screen.GiftEdit(card.id)) },
+                            onToggleUsed = { repo.upsertGift(card.copy(used = !card.used)) },
+                            onDelete = { repo.deleteGift(card.id); close(); toast("Gift card deleted") },
+                            onSaveNotes = { n -> repo.upsertGift(card.copy(notes = n)) },
+                        )
+                    }
 
-        is Screen.GiftEdit -> GiftEditScreen(
-            existing = s.id?.let { id -> data.giftCards.find { it.id == id } },
-            onBack = ::pop,
-            onSave = { repo.upsertGift(it); pop(); toast("Gift card saved") },
-        )
+                    is Screen.GiftEdit -> GiftEditScreen(
+                        existing = remember { s.id?.let { id -> data.giftCards.find { it.id == id } } },
+                        onBack = ::close,
+                        onSave = { if (here == stack) { repo.upsertGift(it); tab = Tab.GIFT; close(); toast("Gift card saved") } },
+                    )
 
-        Screen.Security -> SecurityScreen(strongBox = strongBox, onBack = ::pop)
-        Screen.Support -> SupportScreen(onBack = ::pop, onExternalLaunch = onExternalLaunch, onToast = ::toast)
-        Screen.PrivacyCheck -> PrivacyCheckScreen(onBack = ::pop, onToast = ::toast)
+                    Screen.Security -> SecurityScreen(strongBox = strongBox, onBack = ::close)
+                    Screen.Support -> SupportScreen(onBack = ::close, onExternalLaunch = onExternalLaunch, onToast = ::toast)
+                    Screen.PrivacyCheck -> PrivacyCheckScreen(onBack = ::close, onToast = ::toast)
+                    Screen.Appearance -> AppearanceScreen(onBack = ::close)
+                }
+            }
+
+            SnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = if (stack.size == 1) 156.dp else 88.dp),
+            ) { d -> ToastPill(d.visuals.message) }
+        }
     }
 }
-
 @Composable
 private fun HomeScreen(
     repo: VaultRepository,
     tab: Tab,
     onTab: (Tab) -> Unit,
-    snackbar: SnackbarHostState,
     onLock: () -> Unit,
     onExternalLaunch: () -> Unit,
     onToast: (String) -> Unit,
     autoLock: AutoLock,
     onAutoLockChange: (AutoLock) -> Unit,
-    dark: Boolean,
-    onToggleTheme: () -> Unit,
+    onAppearance: () -> Unit,
     onSecurity: () -> Unit,
     onSupport: () -> Unit,
     onPrivacyCheck: () -> Unit,
@@ -235,6 +307,10 @@ private fun HomeScreen(
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var showAutoLock by remember { mutableStateOf(false) }
+    val look = LocalAppearance.current
+    val ripple = LocalThemeRipple.current
+    val systemDark = isSystemInDarkTheme()
+    val dark = LocalVaultExtras.current.dark
     val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     val privacyIssues = remember(focused) { if (PrivacyCheck.bannerOn(ctx)) PrivacyCheck.pending(ctx).size else 0 }
 
@@ -269,44 +345,51 @@ private fun HomeScreen(
     Scaffold(
         topBar = {
           Column {
-            TopAppBar(
-                title = { Text("TorchKeep", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) },
+            VaultTopBar(
+                title = { Text("TorchKeep", style = MaterialTheme.typography.headlineSmall) },
                 actions = {
-                    IconButton(onClick = onToggleTheme) {
-                        if (dark) Icon(Icons.Default.LightMode, "Switch to light theme (Classic)")
-                        else Icon(Icons.Default.DarkMode, "Switch to dark theme (Ember)")
+                    IconButton(onClick = { scope.launch { ripple.change { look.toggle(systemDark) } } }) {
+                        Crossfade(dark, animationSpec = Motion.std(200), label = "theme") { d ->
+                            if (d) Icon(Icons.Rounded.LightMode, "Switch to ${look.light.label} theme")
+                            else Icon(Icons.Rounded.DarkMode, "Switch to ${look.dark.label} theme")
+                        }
                     }
-                    IconButton(onClick = onLock) { Icon(Icons.Default.Lock, "Lock now") }
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    IconButton(onClick = onLock) { Icon(Icons.Rounded.Lock, "Lock now") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                    VaultMenu(menu, { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Appearance") },
+                            leadingIcon = { Icon(Icons.Rounded.Palette, null) },
+                            onClick = { menu = false; onAppearance() },
+                        )
                         DropdownMenuItem(
                             text = { Text("Auto-lock") },
-                            leadingIcon = { Icon(Icons.Default.Lock, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, null) },
                             onClick = { menu = false; showAutoLock = true },
                         )
                         DropdownMenuItem(
                             text = { Text("Export encrypted backup") },
-                            leadingIcon = { Icon(Icons.Default.Backup, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Backup, null) },
                             onClick = { menu = false; askExportPass = true },
                         )
                         DropdownMenuItem(
                             text = { Text("Import backup") },
-                            leadingIcon = { Icon(Icons.Default.Restore, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Restore, null) },
                             onClick = { menu = false; onExternalLaunch(); openDoc.launch(arrayOf("*/*")) },
                         )
                         DropdownMenuItem(
                             text = { Text("How your data is protected") },
-                            leadingIcon = { Icon(Icons.Default.Shield, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Shield, null) },
                             onClick = { menu = false; onSecurity() },
                         )
                         DropdownMenuItem(
                             text = { Text("Phone security check") },
-                            leadingIcon = { Icon(Icons.Default.Warning, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Warning, null) },
                             onClick = { menu = false; onPrivacyCheck() },
                         )
                         DropdownMenuItem(
                             text = { Text("Report a bug") },
-                            leadingIcon = { Icon(Icons.Default.BugReport, null) },
+                            leadingIcon = { Icon(Icons.Rounded.BugReport, null) },
                             onClick = {
                                 menu = false
                                 if (openBugReport(ctx)) onExternalLaunch()
@@ -315,7 +398,7 @@ private fun HomeScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Support TorchKeep") },
-                            leadingIcon = { Icon(Icons.Default.Favorite, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Favorite, null) },
                             onClick = { menu = false; onSupport() },
                         )
                     }
@@ -327,98 +410,100 @@ private fun HomeScreen(
           }
         },
         bottomBar = {
-            NavigationBar {
+            key(LocalVaultExtras.current) { NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 val cs = MaterialTheme.colorScheme
                 val itemColors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = cs.onPrimaryContainer, selectedTextColor = cs.primary,
+                    selectedIconColor = cs.onPrimaryContainer, selectedTextColor = cs.onSurface,
                     indicatorColor = cs.primaryContainer,
                     unselectedIconColor = cs.onSurfaceVariant, unselectedTextColor = cs.onSurfaceVariant,
                 )
                 NavigationBarItem(
                     selected = tab == Tab.CREDIT, onClick = { onTab(Tab.CREDIT) }, colors = itemColors,
-                    icon = { Icon(Icons.Default.CreditCard, null) }, label = { Text("Credit cards") },
+                    icon = { Icon(Icons.Rounded.CreditCard, null) }, label = { Text("Credit cards") },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.GIFT, onClick = { onTab(Tab.GIFT) }, colors = itemColors,
-                    icon = { Icon(Icons.Default.CardGiftcard, null) }, label = { Text("Gift cards") },
+                    icon = { Icon(Icons.Rounded.CardGiftcard, null) }, label = { Text("Gift cards") },
                 )
-            }
+            } }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        when (tab) {
-            Tab.CREDIT -> CreditListContent(
+        // Both lists stay alive, so each keeps its scroll position and search.
+        TabPane(tab == Tab.CREDIT) {
+            CreditListContent(
                 data.creditCards, pad, onAddCredit, onOpenCredit,
                 onTogglePin = { repo.upsertCredit(it.copy(pinned = !it.pinned)) },
                 onReorder = { repo.reorderCredit(it) },
                 newCardId = newCardId, onNewCardShown = onNewCardShown,
             )
-            Tab.GIFT -> GiftListContent(data.giftCards, pad, onAddGift, onOpenGift, onTogglePin = { repo.upsertGift(it.copy(pinned = !it.pinned)) })
+        }
+        TabPane(tab == Tab.GIFT) {
+            GiftListContent(data.giftCards, pad, onAddGift, onOpenGift, onTogglePin = { repo.upsertGift(it.copy(pinned = !it.pinned)) }, active = tab == Tab.GIFT)
         }
     }
 
-    if (showAutoLock) {
-        AlertDialog(
-            onDismissRequest = { showAutoLock = false },
-            title = { Text("Auto-lock") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Choose when to lock after leaving TorchKeep. Turning off the screen always locks the vault, even if your phone locks later.")
-                    Column(Modifier.selectableGroup()) {
-                        AutoLock.entries.forEach { mode ->
-                            Row(
-                                Modifier.fillMaxWidth().selectable(
-                                    selected = mode == autoLock,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        onAutoLockChange(mode)
-                                        showAutoLock = false
-                                    },
-                                ).padding(vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = mode == autoLock, onClick = null)
-                                Spacer(Modifier.width(12.dp))
-                                Text(mode.label)
-                            }
-                        }
-                    }
+    VaultDialog(
+        showAutoLock, { showAutoLock = false }, "Auto-lock",
+        buttons = { TextButton(onClick = { showAutoLock = false }) { Text("Close") } },
+    ) {
+        Text(
+            "Choose when to lock after leaving TorchKeep. Turning off the screen always locks the vault, even if your phone locks later.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(Modifier.selectableGroup()) {
+            AutoLock.entries.forEach { mode ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(
+                        selected = mode == autoLock,
+                        role = Role.RadioButton,
+                        onClick = {
+                            onAutoLockChange(mode)
+                            showAutoLock = false
+                        },
+                    ).padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = mode == autoLock, onClick = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text(mode.label)
                 }
-            },
-            confirmButton = { TextButton(onClick = { showAutoLock = false }) { Text("Close") } },
-        )
+            }
+        }
     }
 
-    if (askExportPass) {
-        PassphraseDialog(
-            title = "Encrypt backup",
-            message = "Pick a passphrase of at least ${BackupCrypto.MIN_PASSPHRASE} characters. The backup file is useless without it and it can't be recovered, so store it somewhere safe.",
-            confirmLabel = "Choose file",
-            needsConfirm = true,
-            onDismiss = { askExportPass = false },
-            onConfirm = { pass ->
-                askExportPass = false
-                exportPass = pass
-                onExternalLaunch()
-                createDoc.launch("torchkeep-backup-${LocalDate.now()}.torchkeep")
-            },
-        )
-    }
+    PassphraseDialog(
+        open = askExportPass,
+        title = "Encrypt backup",
+        message = "Pick a passphrase of at least ${BackupCrypto.MIN_PASSPHRASE} characters. The backup file is useless without it and it can't be recovered, so store it somewhere safe.",
+        confirmLabel = "Choose file",
+        needsConfirm = true,
+        onDismiss = { askExportPass = false },
+        onConfirm = { pass ->
+            askExportPass = false
+            exportPass = pass
+            onExternalLaunch()
+            createDoc.launch("torchkeep-backup-${LocalDate.now()}.torchkeep")
+        },
+    )
 
-    importUri?.let { uri ->
-        var error by remember(uri) { mutableStateOf<String?>(null) }
-        PassphraseDialog(
-            title = "Import backup",
-            message = "Enter the passphrase used when this backup was made. Cards already in the vault are skipped.",
-            confirmLabel = "Import",
-            needsConfirm = false,
-            error = error,
-            // Older backups may use a passphrase shorter than today's export minimum, so
-            // imports only require a non-empty passphrase.
-            minLength = 1,
-            onDismiss = { importUri = null },
-            onConfirm = { pass ->
+    var importError by remember(importUri) { mutableStateOf<String?>(null) }
+    PassphraseDialog(
+        open = importUri != null,
+        title = "Import backup",
+        message = "Enter the passphrase used when this backup was made. Cards already in the vault are skipped.",
+        confirmLabel = if (busy) "Importing…" else "Import",
+        needsConfirm = false,
+        error = importError,
+        // Older backups may use a passphrase shorter than today's export minimum, so
+        // imports only require a non-empty passphrase.
+        minLength = 1,
+        busy = busy,
+        onDismiss = { if (!busy) importUri = null },
+        onConfirm = { pass ->
+            val uri = importUri
+            if (uri != null && !busy) {
                 busy = true
+                importError = null
                 scope.launch {
                     val result = runCatching {
                         val blob = withContext(Dispatchers.IO) {
@@ -450,36 +535,54 @@ private fun HomeScreen(
                     busy = false
                     result.onSuccess { (cc, gc) ->
                         importUri = null
-                        onToast("Imported $cc credit card${if (cc == 1) "" else "s"} and $gc gift card${if (gc == 1) "" else "s"}")
+                        onToast(
+                            if (cc + gc == 0) "Nothing new in this backup. Every card is already here."
+                            else "Imported $cc credit card${if (cc == 1) "" else "s"} and $gc gift card${if (gc == 1) "" else "s"}",
+                        )
                     }.onFailure { e ->
-                        error = when (e) {
+                        importError = when (e) {
                             is BackupCrypto.WrongPassphraseException -> "Wrong passphrase"
                             is BackupCrypto.NotABackupException -> "That file isn't a TorchKeep backup"
                             is BackupCrypto.BackupTooLargeException -> "That file is too large to be a TorchKeep backup"
-                            else -> "Import failed (${e.javaClass.simpleName})"
+                            is java.io.IOException, is SecurityException -> "The file couldn't be opened. Choose it again."
+                            else -> "This backup is damaged and can't be read"
                         }
                     }
                 }
-            },
-        )
-    }
+            }
+        },
+    )
 
-    if (busy) {
-        AlertDialog(
-            onDismissRequest = {},
-            confirmButton = {},
-            text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.padding(end = 16.dp))
-                    Text("Working on encryption…")
-                }
-            },
+    VaultDialog(busy && importUri == null, {}, "Encrypting backup") {
+        LinearProgressIndicator(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp).height(4.dp),
+            trackColor = LocalVaultExtras.current.fill,
         )
     }
 }
 
+/** One of the two home lists. The hidden one is kept but not placed, so it can't be seen, touched or read aloud. */
+@Composable
+private fun TabPane(visible: Boolean, content: @Composable () -> Unit) {
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, Motion.std(if (visible) 180 else 90), label = "tab")
+    val shown = visible || alpha > 0f
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }
+            .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (shown) p.place(0, 0) } },
+    ) { content() }
+}
+
+@Composable
+private fun ToastPill(message: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shadowElevation = 4.dp,
+    ) { Text(message, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium) }
+}
+
 @Composable
 private fun PassphraseDialog(
+    open: Boolean,
     title: String,
     message: String,
     confirmLabel: String,
@@ -488,40 +591,53 @@ private fun PassphraseDialog(
     onConfirm: (String) -> Unit,
     error: String? = null,
     minLength: Int = BackupCrypto.MIN_PASSPHRASE,
+    busy: Boolean = false,
 ) {
-    var pass by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
+    var pass by remember(open) { mutableStateOf("") }
+    var again by remember(open) { mutableStateOf("") }
+    var show by remember(open) { mutableStateOf(false) }
     val longEnough = pass.length >= minLength
     val matches = !needsConfirm || pass == again
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                Text(message)
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    pass, { pass = it }, label = { Text("Passphrase") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    isError = error != null,
-                    supportingText = error?.let { { Text(it) } },
-                )
-                if (needsConfirm) {
-                    OutlinedTextField(
-                        again, { again = it }, label = { Text("Repeat passphrase") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        isError = again.isNotEmpty() && !matches,
-                    )
+    val ready = longEnough && matches && !busy
+    val hidden = if (show) VisualTransformation.None else PasswordVisualTransformation()
+    VaultDialog(
+        open, onDismiss, title,
+        buttons = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+            PrimaryButton(onClick = { onConfirm(pass) }, enabled = ready) { Text(confirmLabel) }
+        },
+    ) {
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(16.dp))
+        VaultField(
+            pass, { pass = it }, Modifier.fillMaxWidth(), label = { Text("Passphrase") }, singleLine = true,
+            visualTransformation = hidden,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (needsConfirm) ImeAction.Next else ImeAction.Done),
+            keyboardActions = if (needsConfirm) KeyboardActions.Default else KeyboardActions(onDone = { if (ready) onConfirm(pass) }),
+            trailingIcon = {
+                IconButton(onClick = { show = !show }) {
+                    Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide passphrase" else "Show passphrase")
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(pass) }, enabled = longEnough && matches) { Text(confirmLabel) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+            isError = error != null,
+            supportingText = when {
+                error != null -> ({ Text(error) })
+                pass.isNotEmpty() && !longEnough -> ({ Text("${BackupCrypto.MIN_PASSPHRASE - pass.length} more character${if (BackupCrypto.MIN_PASSPHRASE - pass.length == 1) "" else "s"}") })
+                else -> null
+            },
+        )
+        if (needsConfirm) {
+            Spacer(Modifier.height(10.dp))
+            VaultField(
+                again, { again = it }, Modifier.fillMaxWidth(), label = { Text("Repeat passphrase") }, singleLine = true,
+                visualTransformation = hidden,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (ready) onConfirm(pass) }),
+                isError = again.isNotEmpty() && !matches,
+                supportingText = if (again.isNotEmpty() && !matches) ({ Text("The two don't match yet") }) else null,
+            )
+        }
+    }
 }
 
 @Composable
@@ -541,9 +657,9 @@ private fun SecurityScreen(strongBox: Boolean, onBack: () -> Unit) {
     )
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultTopBar(
                 title = { Text("How your data is protected") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
             )
         },
     ) { pad ->
@@ -554,7 +670,7 @@ private fun SecurityScreen(strongBox: Boolean, onBack: () -> Unit) {
         ) {
             items(points) { (title, body) ->
                 Row {
-                    Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary)
+                    Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.fillMaxWidth()) {
                         Text(title, style = MaterialTheme.typography.titleMedium)

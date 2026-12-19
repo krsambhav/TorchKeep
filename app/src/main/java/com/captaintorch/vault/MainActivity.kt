@@ -17,7 +17,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -31,8 +41,12 @@ import com.captaintorch.vault.security.Session
 import com.captaintorch.vault.security.WrappedKey
 import com.captaintorch.vault.ui.Gate
 import com.captaintorch.vault.ui.GateScreen
-import com.captaintorch.vault.ui.ThemePrefs
 import com.captaintorch.vault.ui.UiPrefs
+import com.captaintorch.vault.ui.Appearance
+import com.captaintorch.vault.ui.LocalThemeRipple
+import com.captaintorch.vault.ui.Motion
+import com.captaintorch.vault.ui.ThemeRipple
+import com.captaintorch.vault.ui.ThemeRippleHost
 import com.captaintorch.vault.ui.VaultApp
 import com.captaintorch.vault.ui.VaultTheme
 import javax.crypto.Cipher
@@ -45,8 +59,11 @@ class MainActivity : FragmentActivity() {
 
     private var gate by mutableStateOf<Gate>(Gate.Locked)
     private var sharedText by mutableStateOf<String?>(null)
-    private var dark by mutableStateOf(false)
     private var autoLock by mutableStateOf(AutoLock.IMMEDIATELY)
+    private lateinit var appearance: Appearance
+    private val ripple = ThemeRipple()
+    /** What the gate shows while it fades away after unlocking. */
+    private var lastGate: Gate = Gate.Locked
 
     private var pendingWrapped: WrappedKey? = null
     private var pendingCipher: Cipher? = null
@@ -80,41 +97,49 @@ class MainActivity : FragmentActivity() {
         sharedText = sharedTextFrom(intent)
         gate = if (keyguard.isDeviceSecure) Gate.Locked else Gate.NoScreenLock
 
-        dark = ThemePrefs.isDark(this)
+        appearance = Appearance(this)
         autoLock = UiPrefs.autoLock(this)
         val screenEvents = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
         ContextCompat.registerReceiver(this, screenReceiver, screenEvents, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         setContent {
-            VaultTheme(dark = dark) {
-                when (val g = gate) {
-                    Gate.Unlocked -> VaultApp(
-                        repo = repo,
-                        sharedText = sharedText,
-                        onSharedConsumed = { sharedText = null },
-                        onLock = ::lock,
-                        onExternalLaunch = { externalPending = true },
-                        autoLock = autoLock,
-                        onAutoLockChange = {
-                            autoLock = it
-                            UiPrefs.setAutoLock(this, it)
-                            restartIdleTimer()
-                        },
-                        strongBox = KeyManager.isStrongBox(),
-                        dark = dark,
-                        onToggleTheme = {
-                            dark = !dark
-                            ThemePrefs.setDark(this, dark)
-                        },
-                    )
-                    else -> GateScreen(
-                        gate = g,
-                        onUnlock = ::startUnlock,
-                        onEraseVault = {
-                            repo.wipeAll()
-                            gate = if (keyguard.isDeviceSecure) Gate.Locked else Gate.NoScreenLock
-                        },
-                    )
+            VaultTheme(appearance) {
+                CompositionLocalProvider(LocalThemeRipple provides ripple) {
+                    ThemeRippleHost(ripple) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                            val g = gate
+                            if (g != Gate.Unlocked) lastGate = g
+                            // Locking removes the vault from the screen in the same frame; only the gate is animated.
+                            if (g == Gate.Unlocked) VaultApp(
+                                repo = repo,
+                                sharedText = sharedText,
+                                onSharedConsumed = { sharedText = null },
+                                onLock = ::lock,
+                                onExternalLaunch = { externalPending = true },
+                                autoLock = autoLock,
+                                onAutoLockChange = {
+                                    autoLock = it
+                                    UiPrefs.setAutoLock(this@MainActivity, it)
+                                    restartIdleTimer()
+                                },
+                                strongBox = KeyManager.isStrongBox(),
+                            )
+                            AnimatedVisibility(
+                                g != Gate.Unlocked,
+                                enter = fadeIn(Motion.std(160)),
+                                exit = fadeOut(Motion.std(220)) + scaleOut(Motion.std(220), targetScale = 1.04f),
+                            ) {
+                                GateScreen(
+                                    gate = lastGate,
+                                    onUnlock = ::startUnlock,
+                                    onEraseVault = {
+                                        repo.wipeAll()
+                                        gate = if (keyguard.isDeviceSecure) Gate.Locked else Gate.NoScreenLock
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -186,6 +211,7 @@ class MainActivity : FragmentActivity() {
         unlockWhenReady = false
         Session.close()
         repo.clearMemory()
+        ripple.clear()
         if (gate == Gate.Unlocked) gate = Gate.Locked
     }
 
