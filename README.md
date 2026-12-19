@@ -24,7 +24,7 @@ Install on a phone: `~/.bubblewrap/android_sdk/platform-tools/adb install -r app
 - Locks on leaving the app (2 min grace only for the backup file picker) and after 2 min idle.
 - `FLAG_SECURE`, tapjacking filter, sensitive clipboard with 45 s auto-clear, 20 s auto-hide for revealed values.
 - `allowBackup=false` + data extraction rules exclude everything.
-- Backup: `.ctvault` file = `CTVAULT1 | salt | AES-GCM(PBKDF2-SHA256 310k(passphrase), JSON)`.
+- Backup: `.ctvault` file = `CTVAULT1 | salt | AES-GCM(PBKDF2-SHA256 600k(passphrase), JSON)`.
 
 Removing the phone's screen lock destroys the KEK and the vault becomes unreadable (by design). Restore from a backup.
 

@@ -39,7 +39,7 @@ class WrappedKey(val iv: ByteArray, val data: ByteArray) {
     companion object {
         fun decode(b: ByteArray): WrappedKey {
             val n = b[0].toInt()
-            require(n in 12..16 && b.size > 1 + n) { "bad key file" }
+            require(n == 12 && b.size > 1 + n) { "bad key file" }
             return WrappedKey(b.copyOfRange(1, 1 + n), b.copyOfRange(1 + n, b.size))
         }
     }
@@ -151,15 +151,21 @@ object Session {
  */
 object BackupCrypto {
     private val MAGIC = "CTVAULT1".toByteArray()
-    private const val ITERATIONS = 310_000
-    const val MIN_PASSPHRASE = 10
+    /** Iterations for new backups. Backups made by older versions used [LEGACY_ITERATIONS] and still decrypt. */
+    private const val ITERATIONS = 600_000
+    private const val LEGACY_ITERATIONS = 310_000
+    /** Minimum passphrase length for a *new* backup. Imports accept any length (older backups may be shorter). */
+    const val MIN_PASSPHRASE = 12
+    /** Refuse to load a "backup" bigger than this, so a bogus file can't exhaust memory. */
+    const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
 
     class WrongPassphraseException : Exception("Wrong passphrase or damaged backup")
     class NotABackupException : Exception("This file is not a TorchKeep backup")
+    class BackupTooLargeException : Exception("This file is too large to be a TorchKeep backup")
 
     fun encrypt(passphrase: CharArray, plain: ByteArray): ByteArray {
         val salt = ByteArray(16).also(SecureRandom()::nextBytes)
-        val key = derive(passphrase, salt)
+        val key = derive(passphrase, salt, ITERATIONS)
         try {
             return MAGIC + salt + DataCipher.seal(key, plain)
         } finally {
@@ -172,18 +178,24 @@ object BackupCrypto {
             throw NotABackupException()
         }
         val salt = blob.copyOfRange(MAGIC.size, MAGIC.size + 16)
-        val key = derive(passphrase, salt)
-        try {
-            return DataCipher.open(key, blob.copyOfRange(MAGIC.size + 16, blob.size))
-        } catch (e: javax.crypto.AEADBadTagException) {
-            throw WrongPassphraseException()
-        } finally {
-            key.fill(0)
+        val ciphertext = blob.copyOfRange(MAGIC.size + 16, blob.size)
+        // Try the current iteration count, then the legacy one, so backups made by older
+        // versions (310k rounds) keep importing after this was raised to 600k.
+        for (iterations in intArrayOf(ITERATIONS, LEGACY_ITERATIONS)) {
+            val key = derive(passphrase, salt, iterations)
+            try {
+                return DataCipher.open(key, ciphertext)
+            } catch (e: javax.crypto.AEADBadTagException) {
+                // Wrong key for this iteration count; try the next one.
+            } finally {
+                key.fill(0)
+            }
         }
+        throw WrongPassphraseException()
     }
 
-    private fun derive(passphrase: CharArray, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(passphrase, salt, ITERATIONS, 256)
+    private fun derive(passphrase: CharArray, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(passphrase, salt, iterations, 256)
         try {
             return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
         } finally {

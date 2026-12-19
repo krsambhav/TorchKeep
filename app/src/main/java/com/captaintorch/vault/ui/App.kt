@@ -363,13 +363,28 @@ private fun HomeScreen(
             confirmLabel = "Import",
             needsConfirm = false,
             error = error,
+            // Older backups may use a passphrase shorter than today's export minimum, so
+            // imports only require a non-empty passphrase.
+            minLength = 1,
             onDismiss = { importUri = null },
             onConfirm = { pass ->
                 busy = true
                 scope.launch {
                     val result = runCatching {
                         val blob = withContext(Dispatchers.IO) {
-                            ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                            ctx.contentResolver.openInputStream(uri)!!.use { input ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buf = ByteArray(16 * 1024)
+                                var total = 0
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    total += n
+                                    if (total > BackupCrypto.MAX_BACKUP_BYTES) throw BackupCrypto.BackupTooLargeException()
+                                    out.write(buf, 0, n)
+                                }
+                                out.toByteArray()
+                            }
                         }
                         val plain = withContext(Dispatchers.Default) { BackupCrypto.decrypt(pass.toCharArray(), blob) }
                         val incoming = VaultJson.decode(String(plain, Charsets.UTF_8))
@@ -390,6 +405,7 @@ private fun HomeScreen(
                         error = when (e) {
                             is BackupCrypto.WrongPassphraseException -> "Wrong passphrase"
                             is BackupCrypto.NotABackupException -> "That file isn't a TorchKeep backup"
+                            is BackupCrypto.BackupTooLargeException -> "That file is too large to be a TorchKeep backup"
                             else -> "Import failed (${e.javaClass.simpleName})"
                         }
                     }
@@ -421,10 +437,11 @@ private fun PassphraseDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
     error: String? = null,
+    minLength: Int = BackupCrypto.MIN_PASSPHRASE,
 ) {
     var pass by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
-    val longEnough = pass.length >= BackupCrypto.MIN_PASSPHRASE
+    val longEnough = pass.length >= minLength
     val matches = !needsConfirm || pass == again
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -470,7 +487,7 @@ private fun SecurityScreen(strongBox: Boolean, onBack: () -> Unit) {
         "Hidden from screen readers" to "On Android 14+, apps with accessibility access can't read TorchKeep's screen. Real assistive tools like TalkBack still work.",
         "Pay needs an unlocked phone" to "The Pay notification's Copy buttons do nothing while the phone is locked, so other apps can't use them then.",
         "No cloud backup" to "Android backup and phone-to-phone transfer are switched off for this app.",
-        "Your own backup" to "Export creates a file encrypted with your passphrase (PBKDF2 310k rounds + AES-256-GCM). Keep it and the passphrase safe.",
+        "Your own backup" to "Export creates a file encrypted with your passphrase (PBKDF2-SHA256 600k rounds + AES-256-GCM). Keep it and the passphrase safe.",
     )
     Scaffold(
         topBar = {
