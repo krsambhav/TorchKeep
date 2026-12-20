@@ -21,7 +21,8 @@ object NfcCardReader {
         return if (adapter.isEnabled) Availability.READY else Availability.OFF
     }
 
-    fun start(activity: Activity, onResult: (Result<NfcCard>) -> Unit) {
+    /** [onDetected] runs as soon as a card is in range, before it has been read; both callbacks run on the main thread. */
+    fun start(activity: Activity, onDetected: () -> Unit = {}, onResult: (Result<NfcCard>) -> Unit) {
         val adapter = NfcAdapter.getDefaultAdapter(activity)
         if (adapter == null || !adapter.isEnabled) {
             onResult(Result.failure(EmvException("NFC is turned off")))
@@ -31,6 +32,7 @@ object NfcCardReader {
         adapter.enableReaderMode(
             activity,
             { tag ->
+                main.post(onDetected)
                 val result = runCatching { readCard(tag) }.recoverCatching { e ->
                     throw when (e) {
                         is EmvException -> e
