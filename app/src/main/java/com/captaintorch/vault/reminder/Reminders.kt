@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.captaintorch.vault.MainActivity
 import com.captaintorch.vault.R
 import com.captaintorch.vault.data.CreditCard
+import com.captaintorch.vault.data.VaultData
 import com.captaintorch.vault.security.DeviceKey
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +43,7 @@ object Reminders {
     private const val KEY_FIRED = "fired"
     /** Notification channel. Its sound, vibration and importance are the user's to change in system settings. */
     const val CHANNEL = "due_dates"
+    const val GIFT_CHANNEL = "gift_expiry"
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -49,6 +51,7 @@ object Reminders {
         list.forEach { e ->
             put(JSONObject().put("id", e.id).put("title", e.title).put("days", JSONArray(e.days)).put("at", e.at).apply {
                 e.dueDay?.let { put("dueDay", it) }; e.billDay?.let { put("billDay", it) }; e.dueAfterBill?.let { put("dueAfterBill", it) }
+                e.expiry?.let { put("expiry", it.toString()) }
             })
         }
     }.toString()
@@ -65,6 +68,7 @@ object Reminders {
                 days = o.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.getInt(it) } }
                     ?: listOf(o.getInt("daysBefore")), // legacy entry
                 at = o.optInt("at", CreditCard.DEFAULT_REMIND_AT),
+                expiry = o.optString("expiry").takeIf { it.isNotEmpty() }?.let(java.time.LocalDate::parse),
             )
         }
     }
@@ -87,8 +91,11 @@ object Reminders {
     }
 
     /** Call whenever the vault changes (while unlocked). */
-    fun sync(c: Context, cards: List<CreditCard>) {
-        val list = cards.mapNotNull(ReminderEntry::of)
+    fun sync(c: Context, data: VaultData) {
+        val days = GiftReminderPrefs.days(c)
+        val at = GiftReminderPrefs.at(c)
+        val list = data.creditCards.mapNotNull(ReminderEntry::of) +
+            data.giftCards.mapNotNull { g -> ReminderEntry.ofGift(g, giftTitle(g.brand, g.balance), days, at) }
         if (list != entries(c) || prefs(c).contains(KEY_LEGACY)) runCatching { save(c, list) }
         schedule(c)
     }
@@ -130,7 +137,19 @@ object Reminders {
         val now = LocalDateTime.now()
         val done = fired(c)
         val fmt = DateTimeFormatter.ofPattern("EEE, d MMM")
-        ReminderPlan.due(entries(c), now, done).forEach { r ->
+        val dueNow = ReminderPlan.due(entries(c), now, done)
+        val (gifts, bills) = dueNow.partition { it.entry.isGift }
+        if (gifts.size == 1) {
+            val r = gifts[0]
+            notify(c, r.key.hashCode(), r.entry.title, "${expiresIn(now, r.due)} · ${r.due.format(fmt)}", gift = true)
+        } else if (gifts.isNotEmpty()) {
+            // Cards bought together expire together: one notification, not ten
+            val lines = gifts.sortedBy { it.due }.map { "${it.entry.title} · ${expiresIn(now, it.due).lowercase()}" }
+                .groupingBy { it }.eachCount().map { (line, n) -> if (n > 1) "$line (×$n)" else line }
+            notify(c, gifts.joinToString { it.key }.hashCode(), "${gifts.size} gift cards expire soon", lines.joinToString("\n"), gift = true)
+        }
+        done += gifts.map { it.key }
+        bills.forEach { r ->
             val days = ChronoUnit.DAYS.between(now.toLocalDate(), r.due)
             val body = when (days) {
                 0L -> "Payment due today"
@@ -147,8 +166,30 @@ object Reminders {
         schedule(c)
     }
 
+    private fun expiresIn(now: LocalDateTime, due: java.time.LocalDate): String =
+        when (val d = ChronoUnit.DAYS.between(now.toLocalDate(), due)) {
+            0L -> "Expires today"
+            1L -> "Expires tomorrow"
+            else -> "Expires in $d days"
+        }
+
+    /** "Amazon gift card · ₹2,000 left" (brand and balance only). */
+    fun giftTitle(brand: String, balance: Double?): String {
+        val name = "${brand.ifBlank { "Gift" }} gift card"
+        if (balance == null) return name
+        val f = android.icu.text.NumberFormat.getCurrencyInstance(java.util.Locale.forLanguageTag("en-IN"))
+        f.maximumFractionDigits = if (balance % 1.0 == 0.0) 0 else 2
+        return "$name · ${f.format(balance)} left"
+    }
+
     fun ensureChannel(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(GIFT_CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(GIFT_CHANNEL, "Gift card expiry", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Reminders before a gift card expires"
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
+            })
+        }
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Card due dates", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Reminders before a credit card payment is due"
@@ -175,23 +216,25 @@ object Reminders {
         return true
     }
 
-    private fun notify(c: Context, id: Int, title: String, body: String) {
+    private fun notify(c: Context, id: Int, title: String, body: String, gift: Boolean = false) {
+        val channel = if (gift) GIFT_CHANNEL else CHANNEL
         if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannel(c)
         val open = PendingIntent.getActivity(
             c, id, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val public = NotificationCompat.Builder(c, CHANNEL)
+        val public = NotificationCompat.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("TorchKeep")
-            .setContentText("A card payment is due soon")
+            .setContentText(if (gift) "A gift card expires soon" else "A card payment is due soon")
             .build()
-        val n = NotificationCompat.Builder(c, CHANNEL)
+        val n = NotificationCompat.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFFEA580C.toInt())
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -210,4 +253,21 @@ class ReminderReceiver : BroadcastReceiver() {
 /** Alarms are cleared on reboot, time change, app update or "Alarms & reminders" being allowed; set the next one again. */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Reminders.schedule(context)
+}
+
+/** Defaults for gift card expiry reminders (not secret: just days and a time). */
+object GiftReminderPrefs {
+    private const val FILE = "ui"
+    val DEFAULT_DAYS = listOf(30, 7, 1)
+
+    private fun p(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun days(c: Context): List<Int> =
+        p(c).getString("gift_remind_days", null)?.split(',')?.mapNotNull { it.trim().toIntOrNull() } ?: DEFAULT_DAYS
+
+    fun at(c: Context): Int = p(c).getInt("gift_remind_at", CreditCard.DEFAULT_REMIND_AT)
+
+    fun set(c: Context, days: List<Int>, at: Int) {
+        p(c).edit().putString("gift_remind_days", days.distinct().sorted().joinToString(",")).putInt("gift_remind_at", at).apply()
+    }
 }

@@ -55,7 +55,7 @@ class VaultRepository(context: Context) {
             VaultJson.decode(String(DataCipher.open(Session.key(), dataFile.readFully()), Charsets.UTF_8))
         } else VaultData()
         if (oldArtDir.exists()) oldArtDir.deleteRecursively()
-        Reminders.sync(appContext, _data.value.creditCards)
+        Reminders.sync(appContext, _data.value)
     }
 
     fun clearMemory() {
@@ -67,7 +67,7 @@ class VaultRepository(context: Context) {
         val next = transform(_data.value)
         write(dataFile, DataCipher.seal(Session.key(), VaultJson.encode(next).toByteArray(Charsets.UTF_8)))
         _data.value = next
-        Reminders.sync(appContext, next.creditCards)
+        Reminders.sync(appContext, next)
     }
 
     fun upsertCredit(card: CreditCard) = update { v ->
@@ -92,6 +92,17 @@ class VaultRepository(context: Context) {
     fun addGifts(cards: List<GiftCard>) = update { v -> v.copy(giftCards = v.giftCards + cards) }
 
     fun deleteGift(id: String) = update { v -> v.copy(giftCards = v.giftCards.filterNot { it.id == id }) }
+
+    /** Replaces several gift cards at once (by id), e.g. after spending across them. */
+    fun upsertGifts(cards: List<GiftCard>) = update { v ->
+        val byId = cards.associateBy { it.id }
+        v.copy(giftCards = v.giftCards.map { byId[it.id] ?: it })
+    }
+
+    fun deleteGifts(ids: Set<String>) = update { v -> v.copy(giftCards = v.giftCards.filterNot { it.id in ids }) }
+
+    /** Re-reads the gift reminder defaults after they change in settings. */
+    fun resyncReminders() = Reminders.sync(appContext, _data.value)
 
     fun plainJsonForBackup(): ByteArray = VaultJson.encode(_data.value).toByteArray(Charsets.UTF_8)
 

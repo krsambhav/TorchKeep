@@ -115,6 +115,7 @@ sealed interface Screen {
     data class GiftPaste(val text: String) : Screen
     data class GiftDetail(val id: String) : Screen
     data class GiftEdit(val id: String?) : Screen
+    data object GiftPay : Screen
     data object Security : Screen
     data object Support : Screen
     data object PrivacyCheck : Screen
@@ -201,6 +202,7 @@ fun VaultApp(
                     onOpenCredit = { push(Screen.CreditDetail(it)) },
                     onAddGift = { push(Screen.GiftPaste("")) },
                     onOpenGift = { push(Screen.GiftDetail(it)) },
+                    onPayGift = { push(Screen.GiftPay) },
                     newCardId = newCardId,
                     onNewCardShown = { newCardId = null },
                 )
@@ -254,6 +256,9 @@ fun VaultApp(
                     is Screen.GiftPaste -> GiftPasteScreen(
                         initialText = s.text,
                         existingNumbers = remember { data.giftCards.map { it.cardNumber.uppercase() }.toSet() },
+                        ownBrands = remember { data.giftCards.map { it.brand }.distinct() },
+                        creditTitles = remember { data.creditCards.map { it.title }.distinct() },
+                        onExternalLaunch = onExternalLaunch,
                         onBack = ::close,
                         onManual = { if (here == stack) stack = stack.dropLast(1) + Screen.GiftEdit(null) },
                         onSave = { cards ->
@@ -270,11 +275,21 @@ fun VaultApp(
                             onToggleUsed = { repo.upsertGift(card.copy(used = !card.used)) },
                             onDelete = { repo.deleteGift(card.id); close(); toast("Gift card deleted") },
                             onSaveNotes = { n -> repo.upsertGift(card.copy(notes = n)) },
+                            onUpdate = { repo.upsertGift(it) },
+                            onExternalLaunch = onExternalLaunch,
                         )
                     }
 
+                    Screen.GiftPay -> GiftPayScreen(
+                        cards = data.giftCards,
+                        onBack = ::close,
+                        onSave = { cards, msg -> if (here == stack) { repo.upsertGifts(cards); close(); toast(msg) } },
+                    )
+
                     is Screen.GiftEdit -> GiftEditScreen(
                         existing = remember { s.id?.let { id -> data.giftCards.find { it.id == id } } },
+                        ownBrands = remember { data.giftCards.map { it.brand }.distinct() },
+                        creditTitles = remember { data.creditCards.map { it.title }.distinct() },
                         onBack = ::close,
                         onSave = { if (here == stack) { repo.upsertGift(it); tab = Tab.GIFT; close(); toast("Gift card saved") } },
                     )
@@ -314,6 +329,7 @@ private fun HomeScreen(
     onOpenCredit: (String) -> Unit,
     onAddGift: () -> Unit,
     onOpenGift: (String) -> Unit,
+    onPayGift: () -> Unit = {},
     newCardId: String? = null,
     onNewCardShown: () -> Unit = {},
 ) {
@@ -453,7 +469,17 @@ private fun HomeScreen(
             )
         }
         TabPane(tab == Tab.GIFT) {
-            GiftListContent(data.giftCards, pad, onAddGift, onOpenGift, onTogglePin = { repo.upsertGift(it.copy(pinned = !it.pinned)) }, active = tab == Tab.GIFT)
+            GiftListContent(
+                data.giftCards, pad, onAddGift, onOpenGift,
+                onTogglePin = { repo.upsertGift(it.copy(pinned = !it.pinned)) },
+                onPay = onPayGift,
+                onUpdate = { repo.upsertGifts(it) },
+                onDelete = { repo.deleteGifts(it) },
+                onRemindersChanged = { repo.resyncReminders() },
+                onExternalLaunch = onExternalLaunch,
+                onToast = onToast,
+                active = tab == Tab.GIFT,
+            )
         }
     }
 

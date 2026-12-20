@@ -103,23 +103,67 @@ data class CreditCard(
         get() = expMonth != null && expYear != null && YearMonth.of(expYear, expMonth).isBefore(YearMonth.now())
 }
 
+/** Money taken off a gift card on [date]; a card can be spent in parts. */
+data class GiftUse(
+    val id: String = UUID.randomUUID().toString(),
+    val amount: Double,
+    val date: LocalDate = LocalDate.now(),
+    val note: String = "",
+)
+
 data class GiftCard(
     val id: String = UUID.randomUUID().toString(),
     val brand: String,
     val cardNumber: String,
     val pin: String = "",
+    /** Face value. */
     val amount: Double? = null,
     val expiry: LocalDate? = null,
     val notes: String = "",
     val used: Boolean = false,
     val addedAt: Long = System.currentTimeMillis(),
     val pinned: Boolean = false,
-)
+    /** Partial spends, oldest first. */
+    val uses: List<GiftUse> = emptyList(),
+    /** What the user paid for it (below face value when bought at a discount). */
+    val paid: Double? = null,
+    /** Where it was bought, e.g. SmartBuy, Gyftr. */
+    val boughtFrom: String = "",
+    /** Which card paid for it, as the user named it (never a card number). */
+    val paidWith: String = "",
+    /** Expiry reminders in days before; null = the gift card default, empty = none. */
+    val remindDays: List<Int>? = null,
+) {
+    val spent: Double get() = uses.sumOf { it.amount }
+
+    /** What is left on the card; null when the face value isn't known. */
+    val balance: Double? get() = amount?.let { (it - spent).coerceAtLeast(0.0) }
+
+    /** Face value minus price paid, when bought at a discount. */
+    val saved: Double? get() = if (amount != null && paid != null && paid < amount) amount - paid else null
+
+    /** Spent down to zero: counts as used even if never marked. */
+    val spentOut: Boolean get() = amount != null && uses.isNotEmpty() && spent >= amount - 0.005
+
+    /** Spends [value] (capped at what is left); marks the card used once nothing is left. */
+    fun spend(value: Double, note: String = "", date: LocalDate = LocalDate.now()): GiftCard {
+        val take = balance?.let { minOf(it, value) } ?: value
+        if (take <= 0) return this
+        val next = copy(uses = uses + GiftUse(amount = take, date = date, note = note))
+        return if (next.spentOut) next.copy(used = true) else next
+    }
+
+    fun removeUse(useId: String): GiftCard {
+        val next = copy(uses = uses.filterNot { it.id == useId })
+        // Undoing a spend that had emptied the card makes it usable again
+        return if (used && spentOut && !next.spentOut) next.copy(used = false) else next
+    }
+}
 
 enum class GiftStatus { ACTIVE, EXPIRING, EXPIRED, USED }
 
 fun GiftCard.status(today: LocalDate = LocalDate.now()): GiftStatus = when {
-    used -> GiftStatus.USED
+    used || spentOut -> GiftStatus.USED
     expiry != null && expiry.isBefore(today) -> GiftStatus.EXPIRED
     expiry != null && !expiry.isAfter(today.plusDays(30)) -> GiftStatus.EXPIRING
     else -> GiftStatus.ACTIVE
@@ -169,6 +213,15 @@ object VaultJson {
                     g.amount?.let { put("amount", it) }; g.expiry?.let { put("expiry", it.toString()) }
                     put("notes", g.notes); put("used", g.used); put("addedAt", g.addedAt)
                     if (g.pinned) put("pinned", true)
+                    if (g.uses.isNotEmpty()) put("uses", JSONArray().apply {
+                        g.uses.forEach { u ->
+                            put(JSONObject().put("id", u.id).put("amount", u.amount).put("date", u.date.toString()).put("note", u.note))
+                        }
+                    })
+                    g.paid?.let { put("paid", it) }
+                    if (g.boughtFrom.isNotEmpty()) put("boughtFrom", g.boughtFrom)
+                    if (g.paidWith.isNotEmpty()) put("paidWith", g.paidWith)
+                    g.remindDays?.let { put("remindDays", JSONArray(it)) }
                 })
             }
         })
@@ -208,6 +261,21 @@ object VaultJson {
                     expiry = g.optString("expiry").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
                     notes = g.optString("notes"), used = g.optBoolean("used"), addedAt = g.optLong("addedAt"),
                     pinned = g.optBoolean("pinned"),
+                    uses = g.optJSONArray("uses")?.let { a ->
+                        (0 until a.length()).map { j ->
+                            val u = a.getJSONObject(j)
+                            GiftUse(
+                                id = u.optString("id").ifEmpty { UUID.randomUUID().toString() },
+                                amount = u.getDouble("amount"),
+                                date = u.optString("date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse) ?: LocalDate.now(),
+                                note = u.optString("note"),
+                            )
+                        }
+                    } ?: emptyList(),
+                    paid = if (g.has("paid")) g.getDouble("paid") else null,
+                    boughtFrom = g.optString("boughtFrom"),
+                    paidWith = g.optString("paidWith"),
+                    remindDays = g.optJSONArray("remindDays")?.let { a -> (0 until a.length()).map { a.getInt(it) } },
                 )
             },
         )

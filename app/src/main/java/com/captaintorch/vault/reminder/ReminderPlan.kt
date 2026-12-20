@@ -1,6 +1,7 @@
 package com.captaintorch.vault.reminder
 
 import com.captaintorch.vault.data.CreditCard
+import com.captaintorch.vault.data.GiftCard
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -14,15 +15,33 @@ data class ReminderEntry(
     val dueAfterBill: Int?,
     val days: List<Int>,
     val at: Int,
+    /** Gift cards: the one date that matters (expiry). Null for credit card payment dues. */
+    val expiry: LocalDate? = null,
 ) {
+    val isGift: Boolean get() = expiry != null
     private val rule get() = CreditCard(id = id, number = "", dueDay = dueDay, billDay = billDay, dueAfterBill = dueAfterBill)
-    fun nextDue(today: LocalDate): LocalDate? = rule.nextDue(today)
+    fun nextDue(today: LocalDate): LocalDate? =
+        if (expiry != null) expiry.takeIf { !it.isBefore(today) } else rule.nextDue(today)
     val time: LocalTime get() = LocalTime.of(at / 60, at % 60)
 
     companion object {
         fun of(c: CreditCard): ReminderEntry? =
             if (!c.hasDue || c.remindDays.isEmpty()) null
             else ReminderEntry(c.id, c.title, c.dueDay, c.billDay, c.dueAfterBill, c.remindDays.distinct().sorted(), c.remindAt)
+
+        /**
+         * A gift card's expiry reminders: only while it can still be spent. [title] is shown in the
+         * notification (brand and balance, never the code). [defaultDays] applies when the card has none of its own.
+         */
+        fun ofGift(g: GiftCard, title: String, defaultDays: List<Int>, at: Int, today: LocalDate = LocalDate.now()): ReminderEntry? {
+            val expiry = g.expiry ?: return null
+            if (g.used || g.spentOut || expiry.isBefore(today)) return null
+            val days = (g.remindDays ?: defaultDays).distinct().sorted()
+            if (days.isEmpty()) return null
+            return ReminderEntry(GIFT_PREFIX + g.id, title, null, null, null, days, at, expiry)
+        }
+
+        const val GIFT_PREFIX = "gift:"
     }
 }
 

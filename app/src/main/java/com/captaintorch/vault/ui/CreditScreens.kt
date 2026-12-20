@@ -763,7 +763,7 @@ internal fun rememberFabExpanded(state: LazyListState): Boolean {
 
 /** Compact toolbar button: icon + short label + caret, used for the bank filter and sort menus. */
 @Composable
-private fun ToolbarDropdownButton(
+internal fun ToolbarDropdownButton(
     icon: ImageVector, label: String, highlighted: Boolean = false, modifier: Modifier = Modifier, says: String? = null, onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1692,7 +1692,7 @@ private fun reminderText(card: CreditCard): String {
 
 /** Warns when the phone may delay or block reminders, with a button to fix each. */
 @Composable
-private fun ReminderHealth(onExternalLaunch: () -> Unit) {
+internal fun ReminderHealth(onExternalLaunch: () -> Unit) {
     val ctx = LocalContext.current
     // Re-checked when the user comes back from Settings
     var tick by remember { mutableStateOf(0) }
