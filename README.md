@@ -57,4 +57,8 @@ Pull requests are welcome. Please keep the app offline: no INTERNET permission, 
 
 TorchKeep is free software, licensed under the [GNU General Public License v3.0](LICENSE). You may use, study, modify and share it. If you distribute a modified version, you must release its source under the same license.
 
+### Third-party data
+
+The bank auto-fill on the Add card screen uses `app/src/main/assets/bins_in.txt`, built by `tools/make_bins.py` from [bin-list-data](https://github.com/venelinkochev/bin-list-data) by Venelin Kochev, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only Indian credit card BINs are kept, and issuer names are mapped to the app's bank names. The data is crowd-sourced, so the app shows the bank as a suggestion the user can change.
+
 Copyright (C) 2026 Yash Sartanpara. "TorchKeep" and "CaptainTorch" are trademarks of their owner and are not covered by this license.

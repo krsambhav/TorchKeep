@@ -290,6 +290,8 @@ fun VaultApp(
                         existing = remember { s.id?.let { id -> data.giftCards.find { it.id == id } } },
                         ownBrands = remember { data.giftCards.map { it.brand }.distinct() },
                         creditTitles = remember { data.creditCards.map { it.title }.distinct() },
+                        // As they were when the form opened: a card saved here must not be reported as its own duplicate.
+                        otherNumbers = remember { data.giftCards.filter { it.id != s.id }.map { it.cardNumber.uppercase() }.toSet() },
                         onBack = ::close,
                         onSave = { if (here == stack) { repo.upsertGift(it); tab = Tab.GIFT; close(); toast("Gift card saved") } },
                     )

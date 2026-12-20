@@ -154,6 +154,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.sp
+import com.captaintorch.vault.data.BinTable
 import com.captaintorch.vault.data.CardCatalog
 import com.captaintorch.vault.data.CardDesigns
 import com.captaintorch.vault.data.CreditCard
@@ -517,6 +518,7 @@ fun CreditListContent(
                 add("view-toggle")
                 if (pinned.isNotEmpty()) { add("h-pinned"); pinned.forEach { add("p-${it.id}") } }
                 if (grouped) {
+                    add("group-toggle")
                     rest.groupBy(::bankOf).toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (b, list) ->
                         add("h-$b"); if (b !in collapsed) list.forEach { add(it.id) }
                     }
@@ -702,6 +704,15 @@ fun CreditListContent(
                     cardItems(pinned, "p-")
                 }
                 if (grouped) {
+                    val groupNames = rest.map(::bankOf).distinct()
+                    item(key = "group-toggle") {
+                        CollapseAllRow(
+                            allCollapsed = groupNames.all { it in collapsed },
+                            onCollapseAll = { collapsed = groupNames },
+                            onExpandAll = { collapsed = emptyList() },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
                     rest.groupBy(::bankOf).toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (b, list) ->
                         val isCollapsed = b in collapsed
                         item(key = "h-$b") {
@@ -785,6 +796,25 @@ internal fun ToolbarDropdownButton(
 }
 
 /** Group header; tappable with a chevron when [onToggle] is given. */
+/** "Collapse all" / "Expand all" above grouped sections (banks, gift card brands). */
+@Composable
+internal fun CollapseAllRow(allCollapsed: Boolean, onCollapseAll: () -> Unit, onExpandAll: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(
+            onClick = if (allCollapsed) onExpandAll else onCollapseAll,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier.heightIn(min = 32.dp),
+        ) {
+            Icon(
+                Icons.Rounded.ExpandMore, null,
+                Modifier.size(18.dp).graphicsLayer { rotationZ = if (allCollapsed) 0f else 180f },
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(if (allCollapsed) "Expand all" else "Collapse all", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
 @Composable
 internal fun SectionHeader(title: String, count: Int, modifier: Modifier = Modifier, collapsed: Boolean = false, onToggle: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
@@ -1241,6 +1271,27 @@ fun CreditEditScreen(
     val cvvMax = if (network == Network.AMEX) 4 else 3
     val canSave = numberOk && expiryOk && !duplicate
 
+    // Bank from the first 6 digits. It only fills an empty Bank field, or one it filled itself,
+    // so a bank the user typed or picked is never replaced.
+    val binHit = remember(number.take(6)) { BinTable.lookup(ctx, number) }
+    var autoBank by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(binHit) {
+        val auto = autoBank
+        if (bank.isBlank() || (auto != null && bank == auto)) {
+            val next = binHit?.bank
+            if (next != null) {
+                if (next != bank && name.isNotBlank() && CardCatalog.issuerFor(next)?.cards?.none { it.equals(name, true) } == true &&
+                    CardCatalog.issuers.any { i -> i.cards.any { it.equals(name, true) } }
+                ) name = ""
+                bank = next
+                autoBank = next
+            } else if (auto != null) {
+                bank = ""
+                autoBank = null
+            }
+        }
+    }
+
     fun fill(num: String?, month: Int?, year: Int?, name: String?, source: String, cv: String? = null) {
         val got = mutableListOf<String>()
         num?.let { number = it.take(19); picked = null; got += "number" }
@@ -1454,6 +1505,9 @@ fun CreditEditScreen(
                 value = bank, onValueChange = { bank = it },
                 label = "Bank", placeholder = "Pick or type, e.g. HDFC Bank",
                 suggestions = bankHits,
+                supportingText = if (autoBank != null && bank == autoBank) {
+                    "Found from the card number" + (binHit?.hint?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") + ". Change it if it's wrong."
+                } else null,
                 onPick = { s ->
                     if (s.label != bank) {
                         bank = s.label

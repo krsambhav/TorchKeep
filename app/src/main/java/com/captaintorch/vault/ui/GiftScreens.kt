@@ -352,6 +352,15 @@ fun GiftListContent(
                     }
                 }
             }
+            val brandNames = if (sort == GiftSort.BRAND) groups.map { it.first }.filter { it != PINNED && it.isNotEmpty() } else emptyList()
+            if (brandNames.size >= 2) item(key = "group-toggle") {
+                CollapseAllRow(
+                    allCollapsed = brandNames.all { it in collapsed },
+                    onCollapseAll = { collapsed = brandNames },
+                    onExpandAll = { collapsed = emptyList() },
+                    modifier = Modifier.animateItem(),
+                )
+            }
             groups.forEach { (title, list) ->
                 val isBrand = sort == GiftSort.BRAND && title != PINNED
                 val isCollapsed = isBrand && title in collapsed
@@ -1015,9 +1024,12 @@ fun GiftEditScreen(
     onSave: (GiftCard) -> Unit,
     ownBrands: List<String> = emptyList(),
     creditTitles: List<String> = emptyList(),
+    /** Codes of the other gift cards in the vault, upper case: typing one of these blocks Save. */
+    otherNumbers: Set<String> = emptySet(),
 ) {
     var brand by remember { mutableStateOf(existing?.brand.orEmpty()) }
     var number by remember { mutableStateOf(existing?.cardNumber.orEmpty()) }
+    val duplicate = number.isNotBlank() && number.trim().uppercase() in otherNumbers
     var pin by remember { mutableStateOf(existing?.pin.orEmpty()) }
     var amount by remember { mutableStateOf(existing?.amount?.let(Fmt::amountPlain).orEmpty()) }
     var expiry by remember { mutableStateOf(existing?.expiry) }
@@ -1044,7 +1056,7 @@ fun GiftEditScreen(
                         ),
                     )
                 },
-                enabled = number.isNotBlank(),
+                enabled = number.isNotBlank() && !duplicate,
                 label = "Save gift card",
             )
         },
@@ -1060,6 +1072,10 @@ fun GiftEditScreen(
             VaultField(
                 number, { number = it.replace(" ", "").uppercase() }, label = { Text("Card number / code") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
+                isError = duplicate,
+                supportingText = if (duplicate) {
+                    { Text("This gift card is already saved") }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
