@@ -142,6 +142,10 @@ private fun BrokenContent(reason: String, onRetry: () -> Unit, onEraseVault: () 
     }
     Spacer(Modifier.height(12.dp))
     PrimaryButton(onClick = { confirm = true }, modifier = Modifier.widthIn(min = 220.dp), danger = true) { Text("Erase vault and start fresh") }
+    Spacer(Modifier.height(8.dp))
+    // Before erasing, the failure can be sent to support (error types and code locations only)
+    val ctx = LocalContext.current
+    TextButton(onClick = { openBugReport(ctx, debugLogReport(ctx)) }) { Text("Email debug log to support") }
 
     VaultDialog(
         confirm, { confirm = false }, "Erase everything?",

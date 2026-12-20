@@ -2,7 +2,9 @@
 
 package com.captaintorch.vault.ui
 
+import com.captaintorch.vault.diag.ErrorLog
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Favorite
 import android.net.Uri
 import android.os.Build
@@ -118,6 +120,7 @@ sealed interface Screen {
     data object GiftPay : Screen
     data object Security : Screen
     data object Support : Screen
+    data object DebugLogs : Screen
     data object PrivacyCheck : Screen
     data object Appearance : Screen
 }
@@ -195,6 +198,7 @@ fun VaultApp(
                     onAppearance = { push(Screen.Appearance) },
                     onSecurity = { push(Screen.Security) },
                     onSupport = { push(Screen.Support) },
+                    onDebugLogs = { push(Screen.DebugLogs) },
                     onPrivacyCheck = { push(Screen.PrivacyCheck) },
                     privacyBannerHidden = privacyBannerHidden,
                     onHidePrivacyBanner = { privacyBannerHidden = true },
@@ -298,6 +302,7 @@ fun VaultApp(
 
                     Screen.Security -> SecurityScreen(strongBox = strongBox, onBack = ::close)
                     Screen.Support -> SupportScreen(onBack = ::close, onExternalLaunch = onExternalLaunch, onToast = ::toast)
+                    Screen.DebugLogs -> DebugLogScreen(onBack = ::close, onExternalLaunch = onExternalLaunch, onToast = ::toast)
                     Screen.PrivacyCheck -> PrivacyCheckScreen(onBack = ::close, onToast = ::toast)
                     Screen.Appearance -> AppearanceScreen(onBack = ::close)
                 }
@@ -324,6 +329,7 @@ private fun HomeScreen(
     onAppearance: () -> Unit,
     onSecurity: () -> Unit,
     onSupport: () -> Unit,
+    onDebugLogs: () -> Unit,
     onPrivacyCheck: () -> Unit,
     privacyBannerHidden: Boolean,
     onHidePrivacyBanner: () -> Unit,
@@ -366,7 +372,7 @@ private fun HomeScreen(
                 withContext(Dispatchers.IO) {
                     ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(blob) }
                 }
-            }.isSuccess
+            }.onFailure { e -> ErrorLog.record(ctx, "Export backup", e) }.isSuccess
             busy = false
             onToast(if (ok) "Encrypted backup saved" else "Backup failed")
         }
@@ -428,6 +434,11 @@ private fun HomeScreen(
                                 if (openBugReport(ctx)) onExternalLaunch()
                                 else onToast("No email app found. Write to $SUPPORT_EMAIL")
                             },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Debug logs") },
+                            leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                            onClick = { menu = false; onDebugLogs() },
                         )
                         DropdownMenuItem(
                             text = { Text("Support TorchKeep") },
@@ -583,6 +594,7 @@ private fun HomeScreen(
                             else "Imported $cc credit card${if (cc == 1) "" else "s"} and $gc gift card${if (gc == 1) "" else "s"}",
                         )
                     }.onFailure { e ->
+                        if (e !is BackupCrypto.WrongPassphraseException && e !is BackupCrypto.NotABackupException) ErrorLog.record(ctx, "Import backup", e)
                         importError = when (e) {
                             is BackupCrypto.WrongPassphraseException -> "Wrong passphrase"
                             is BackupCrypto.NotABackupException -> "That file isn't a TorchKeep backup"
@@ -732,10 +744,10 @@ private fun SecurityScreen(strongBox: Boolean, onBack: () -> Unit) {
     }
 }
 
-private const val SUPPORT_EMAIL = "contact@captaintorch.in"
+internal const val SUPPORT_EMAIL = "contact@captaintorch.in"
 
 /** Opens the user's email app with a pre-filled bug report. Only app and device details, never vault data. */
-private fun openBugReport(ctx: android.content.Context): Boolean {
+internal fun openBugReport(ctx: android.content.Context, log: String? = null): Boolean {
     val info = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
     val version = "${info?.versionName ?: "?"} (build ${info?.longVersionCode ?: "?"})"
     val body = """
@@ -754,7 +766,7 @@ private fun openBugReport(ctx: android.content.Context): Boolean {
         |TorchKeep $version
         |Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}
         |Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})
-    """.trimMargin()
+    """.trimMargin() + (log?.let { "\n\n--- Debug log ---\n$it" } ?: "")
     val intent = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).apply {
         putExtra(android.content.Intent.EXTRA_EMAIL, arrayOf(SUPPORT_EMAIL))
         putExtra(android.content.Intent.EXTRA_SUBJECT, "TorchKeep bug report · $version")

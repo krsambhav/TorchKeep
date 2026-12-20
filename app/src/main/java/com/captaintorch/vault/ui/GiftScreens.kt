@@ -2,6 +2,7 @@
 
 package com.captaintorch.vault.ui
 
+import com.captaintorch.vault.diag.ErrorLog
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
@@ -595,7 +596,7 @@ fun GiftPasteScreen(
             r.onSuccess { s ->
                 if (s.isBlank()) scanMsg = "Nothing readable in that photo. Try closer, in good light."
                 else { text = if (text.isBlank()) s else text.trimEnd() + "\n" + s; scanMsg = null }
-            }.onFailure { scanMsg = "Photo scan failed. Try a sharper photo, or type the code." }
+            }.onFailure { e -> ErrorLog.record(ctx, "Gift card photo scan", e); scanMsg = "Photo scan failed. Try a sharper photo, or type the code." }
         }
     }
     var cameraFile by remember { mutableStateOf<File?>(null) }

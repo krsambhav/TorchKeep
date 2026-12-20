@@ -155,6 +155,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.sp
 import com.captaintorch.vault.data.BinTable
+import com.captaintorch.vault.diag.ErrorLog
 import com.captaintorch.vault.data.CardCatalog
 import com.captaintorch.vault.data.CardDesigns
 import com.captaintorch.vault.data.CreditCard
@@ -1323,7 +1324,7 @@ fun CreditEditScreen(
             temp?.delete()
             scanning = false
             result.onSuccess { c -> fill(c.number, c.expMonth, c.expYear, c.holder, "Photo scan") }
-                .onFailure { fillMsg = "Photo scan failed. Try a sharper photo in good light, or type the details." }
+                .onFailure { e -> ErrorLog.record(ctx, "Card photo scan", e); fillMsg = "Photo scan failed. Try a sharper photo in good light, or type the details." }
         }
     }
 
@@ -1665,6 +1666,7 @@ private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -
         DisposableEffect(activity) {
             NfcCardReader.start(activity) { r ->
                 r.onSuccess(onCard).onFailure {
+                    ErrorLog.record(ctx, "Tap card (NFC) read", it)
                     error = it.message ?: "Couldn't read the card. Try again."
                 }
             }

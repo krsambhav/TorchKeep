@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.captaintorch.vault.diag.ErrorLog
 import com.captaintorch.vault.data.VaultRepository
 import com.captaintorch.vault.security.AutoLock
 import com.captaintorch.vault.security.DataCipher
@@ -269,29 +270,35 @@ class MainActivity : FragmentActivity() {
         val stored = try {
             repo.readWrappedKey()
         } catch (e: Exception) {
+            ErrorLog.record(this, "Unlock: read key file", e)
             gate = Gate.Broken("The vault key file on this phone is damaged."); return
         }
         val wrapped = stored?.first
         val version = stored?.second ?: KekVersion.V2
         if (wrapped == null && repo.hasData()) {
+            ErrorLog.record(this, "Unlock: key file missing but vault has data")
             gate = Gate.Broken("The vault key file is missing, so the saved cards can't be decrypted."); return
         }
         val cipher = try {
             KeyManager.unlockCipher(wrapped, version)
         } catch (e: KeyPermanentlyInvalidatedException) {
+            ErrorLog.record(this, "Unlock: hardware key invalidated", e)
             gate = Gate.Broken(
                 "Your phone's screen lock was removed or reset, so Android destroyed the vault's hardware key. " +
                     "The saved cards can no longer be decrypted on this phone.",
             ); return
         } catch (e: KeyMissingException) {
+            ErrorLog.record(this, "Unlock: hardware key missing", e)
             gate = Gate.Broken("The vault's hardware key is gone (app data was partly cleared)."); return
         } catch (e: UserNotAuthenticatedException) {
             // Older v1 key (setUnlockedDeviceRequired): the Keystore only releases it after a strong unlock (PIN,
             // pattern, password, fingerprint). Face unlock (weak) or Smart Lock leaves it locked even though
             // the keyguard is gone. The key is fine; ask for a strong unlock and retry on the next one.
+            ErrorLog.record(this, "Unlock: key not released until a strong unlock ($version key)", e)
             unlockWhenReady = true
             gate = Gate.KeyNotReleased; return
         } catch (e: Exception) {
+            ErrorLog.record(this, "Unlock: prepare key ($version key, phone ${if (keyguard.isDeviceLocked) "locked" else "unlocked"})", e)
             if (keyguard.isDeviceLocked) { unlockWhenReady = true; gate = Gate.Locked; return }
             gate = Gate.Broken("Couldn't prepare the secure key: ${e.javaClass.simpleName}"); return
         }
@@ -335,6 +342,7 @@ class MainActivity : FragmentActivity() {
                     handler.postDelayed({ startMoveToV2() }, MOVE_PROMPT_DELAY_MS)
                 }
             } catch (e: Exception) {
+                ErrorLog.record(this@MainActivity, "Unlock: decrypt vault", e)
                 Session.close()
                 gate = Gate.Broken("Couldn't decrypt the vault (${e.javaClass.simpleName}).")
             } finally {
@@ -350,7 +358,7 @@ class MainActivity : FragmentActivity() {
      */
     private fun startMoveToV2() {
         if (gate != Gate.Unlocked || !started || !Session.isOpen) return
-        val cipher = try { KeyManager.wrapCipher() } catch (e: Exception) { return }
+        val cipher = try { KeyManager.wrapCipher() } catch (e: Exception) { ErrorLog.record(this, "Key move to v2: prepare", e); return }
         pendingMoveCipher = cipher
         // A PIN/pattern check opens a system screen; don't let "lock immediately" fire mid-move
         externalPending = true
@@ -370,6 +378,7 @@ class MainActivity : FragmentActivity() {
         try {
             repo.saveWrappedKey(WrappedKey(cipher.iv, cipher.doFinal(dek)))
         } catch (e: Exception) {
+            ErrorLog.record(this, "Key move to v2: save", e)
             // Keep using v1; the move is offered again on the next unlock
         } finally {
             dek.fill(0)

@@ -1,5 +1,6 @@
 package com.captaintorch.vault.reminder
 
+import com.captaintorch.vault.diag.ErrorLog
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -81,7 +82,8 @@ object Reminders {
     fun entries(c: Context): List<ReminderEntry> {
         val p = prefs(c)
         p.getString(KEY_SEALED, null)?.let { s ->
-            return runCatching { decode(String(DeviceKey.open(Base64.decode(s, Base64.NO_WRAP)))) }.getOrDefault(emptyList())
+            return runCatching { decode(String(DeviceKey.open(Base64.decode(s, Base64.NO_WRAP)))) }
+                .onFailure { e -> ErrorLog.record(c, "Reminders: read saved list", e) }.getOrDefault(emptyList())
         }
         // Older builds kept the schedule as plain text: move it into the encrypted form once.
         val legacy = p.getString(KEY_LEGACY, null) ?: return emptyList()
@@ -242,7 +244,7 @@ object Reminders {
             .setPublicVersion(public)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
-        runCatching { NotificationManagerCompat.from(c).notify(id, n) }
+        runCatching { NotificationManagerCompat.from(c).notify(id, n) }.onFailure { e -> ErrorLog.record(c, "Reminders: show notification", e) }
     }
 }
 
