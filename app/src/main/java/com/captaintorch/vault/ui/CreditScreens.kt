@@ -1608,10 +1608,15 @@ private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -
 
     if (open && availability == NfcCardReader.Availability.READY && activity != null) {
         DisposableEffect(activity) {
+            var listening = true
             NfcCardReader.start(activity) { r ->
-                r.onSuccess(onCard).onFailure { error = it.message ?: "Couldn't read the card. Try again." }
+                // A read can finish just after the dialog was closed
+                if (listening) r.onSuccess(onCard).onFailure { error = it.message ?: "Couldn't read the card. Try again." }
             }
-            onDispose { NfcCardReader.stop(activity) }
+            onDispose {
+                listening = false
+                NfcCardReader.stop(activity)
+            }
         }
     }
 
@@ -1635,7 +1640,7 @@ private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -
         Text(
             when (availability) {
                 NfcCardReader.Availability.READY ->
-                    "Place a contactless card flat on the back of the phone and keep it still for a second. " +
+                    "Place a contactless card flat on the back of the phone and keep it still for a second. If nothing happens, lift it and try nearer the camera. " +
                         "Only the number and expiry are read (sometimes the name). No payment is made, and the CVV can't be read this way."
                 NfcCardReader.Availability.OFF -> "Turn on NFC in Settings, then tap \"Tap card\" again."
                 NfcCardReader.Availability.MISSING -> "This phone can't read cards by tap. Use Scan photo or type the details."

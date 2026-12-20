@@ -1,5 +1,6 @@
 package com.captaintorch.vault.nfc
 
+import java.io.IOException
 import java.security.SecureRandom
 import java.time.LocalDate
 
@@ -13,6 +14,18 @@ data class NfcCard(
 )
 
 class EmvException(message: String) : Exception(message)
+
+/** Runs [block] again when the radio link drops for a moment; any other failure is final. */
+internal fun <T> retryOnDrop(attempts: Int, pause: () -> Unit, block: () -> T): T {
+    repeat(attempts - 1) {
+        try {
+            return block()
+        } catch (e: IOException) {
+            pause()
+        }
+    }
+    return block()
+}
 
 /** Minimal BER-TLV parser for EMV responses. */
 object Tlv {
@@ -92,8 +105,10 @@ class EmvReader(
             val collected = mutableListOf<Tlv.Node>()
             collected += fciTlv
             var afl: ByteArray? = null
-            for (ttq in TTQS) {
-                val gpo = command(gpo(pdol, ttq)) ?: continue
+            for ((i, terminal) in TERMINALS.withIndex()) {
+                // A refused GPO can end the application, so select it again before the next attempt
+                if (i > 0) command(select(aid)) ?: break
+                val gpo = command(gpo(pdol, terminal)) ?: continue
                 val t = Tlv.parse(gpo)
                 collected += t
                 Tlv.find(t, 0x80)?.value?.let { if (it.size > 2) afl = it.copyOfRange(2, it.size) }
@@ -102,11 +117,14 @@ class EmvReader(
             }
             extract(collected, label)?.let { return it }
 
-            val records = afl?.let { readAfl(it) } ?: bruteForceRecords()
+            val records = afl?.let { readAfl(it) } ?: run {
+                command(select(aid))
+                bruteForceRecords()
+            }
             collected += records
             extract(collected, label)?.let { return it }
         }
-        throw EmvException("Couldn't read a card number. Hold the card still, flat against the back of the phone, and try again.")
+        throw EmvException("This card didn't share its number. Use Scan photo or type the details.")
     }
 
     // ── APDUs ────────────────────────────────────────────────────────────────
@@ -114,8 +132,8 @@ class EmvReader(
     private fun select(aid: ByteArray) =
         byteArrayOf(0x00, 0xA4.toByte(), 0x04, 0x00, aid.size.toByte()) + aid + byteArrayOf(0x00)
 
-    private fun gpo(pdol: ByteArray?, ttq: ByteArray): ByteArray {
-        val data = pdolData(pdol, ttq)
+    private fun gpo(pdol: ByteArray?, terminal: Terminal): ByteArray {
+        val data = pdolData(pdol, terminal)
         return byteArrayOf(0x80.toByte(), 0xA8.toByte(), 0x00, 0x00, (data.size + 2).toByte(), 0x83.toByte(), data.size.toByte()) +
             data + byteArrayOf(0x00)
     }
@@ -159,8 +177,8 @@ class EmvReader(
         return out
     }
 
-    /** Fills the card's PDOL with plausible terminal values (India, ₹0 enquiry). */
-    private fun pdolData(pdol: ByteArray?, ttq: ByteArray): ByteArray {
+    /** Fills the card's PDOL with plausible terminal values (India, ₹0 enquiry first). */
+    private fun pdolData(pdol: ByteArray?, terminal: Terminal): ByteArray {
         if (pdol == null) return ByteArray(0)
         val out = mutableListOf<Byte>()
         var i = 0
@@ -179,15 +197,15 @@ class EmvReader(
             if (i >= pdol.size) break
             val len = pdol[i].toInt() and 0xFF
             i++
-            val v = terminalValue(tag, ttq)
+            val v = terminalValue(tag, terminal)
             for (k in 0 until len) out += if (k < v.size) v[k] else 0
         }
         return out.toByteArray()
     }
 
-    private fun terminalValue(tag: Int, ttq: ByteArray): ByteArray = when (tag) {
-        0x9F66 -> ttq                                                     // terminal transaction qualifiers
-        0x9F02 -> byteArrayOf(0, 0, 0, 0, 0, 0)                           // amount
+    private fun terminalValue(tag: Int, terminal: Terminal): ByteArray = when (tag) {
+        0x9F66 -> terminal.ttq                                                     // terminal transaction qualifiers
+        0x9F02 -> byteArrayOf(0, 0, 0, 0, 0, terminal.paise)              // amount
         0x9F03 -> byteArrayOf(0, 0, 0, 0, 0, 0)                           // other amount
         0x9F1A -> byteArrayOf(0x03, 0x56)                                 // terminal country: India
         0x5F2A -> byteArrayOf(0x03, 0x56)                                 // currency: INR
@@ -258,11 +276,17 @@ class EmvReader(
         return name.takeIf { it.length >= 3 }
     }
 
+    /** What the reader claims to be: terminal transaction qualifiers and the amount asked about. */
+    private class Terminal(val ttq: ByteArray, val paise: Byte)
+
     companion object {
-        private val TTQS = listOf(
-            byteArrayOf(0xF6.toByte(), 0x20, 0xC0.toByte(), 0x00),
-            byteArrayOf(0x36, 0x00, 0x40, 0x00),
-            byteArrayOf(0xB6.toByte(), 0x20, 0xC0.toByte(), 0x00),
+        private val TERMINALS = listOf(
+            Terminal(byteArrayOf(0xF6.toByte(), 0x20, 0xC0.toByte(), 0x00), 0),
+            // Some cards refuse a zero amount. This one asks for online approval (byte 2, bit 8), which is
+            // never requested, so the card can't approve anything offline.
+            Terminal(byteArrayOf(0x36, 0x80.toByte(), 0x40, 0x00), 1),
+            Terminal(byteArrayOf(0x36, 0x00, 0x40, 0x00), 0),
+            Terminal(byteArrayOf(0xB6.toByte(), 0x20, 0xC0.toByte(), 0x00), 0),
         )
 
         private fun aid(hex: String) = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
