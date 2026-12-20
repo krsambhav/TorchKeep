@@ -18,7 +18,12 @@ import javax.crypto.spec.SecretKeySpec
  * -------------
  *  KEK  AES-256 in AndroidKeyStore (StrongBox when available). Never leaves secure hardware.
  *       Every single use needs a fresh fingerprint or screen-lock check (auth timeout 0,
- *       bound to a BiometricPrompt CryptoObject), and only while the phone is unlocked.
+ *       bound to a BiometricPrompt CryptoObject).
+ *       v1 (ct_vault_kek_v1, wraps vault.key) also had setUnlockedDeviceRequired. Android only
+ *       releases such a key after a *strong* phone unlock, so phones opened with face unlock or
+ *       Smart Lock got UserNotAuthenticatedException. v2 (ct_vault_kek_v2, wraps vault2.key) drops
+ *       that flag; the per-use check above already guards every use. Existing vaults move to v2
+ *       after their next successful unlock (one extra prompt), then the v1 key and file are deleted.
  *  DEK  Random AES-256 data key. Stored on disk only wrapped (encrypted) by the KEK.
  *       Unwrapped into memory on unlock, zeroed on lock.
  *  Vault file = AES-256-GCM(DEK, JSON).
@@ -45,14 +50,17 @@ class WrappedKey(val iv: ByteArray, val data: ByteArray) {
     }
 }
 
-object KeyManager {
-    private const val ALIAS = "ct_vault_kek_v1"
+enum class KekVersion(val alias: String, val unlockedDeviceRequired: Boolean) {
+    V1("ct_vault_kek_v1", true),
+    V2("ct_vault_kek_v2", false),
+}
 
+object KeyManager {
     private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    private fun createKey(): SecretKey {
+    private fun createKey(v: KekVersion): SecretKey {
         fun spec(strongBox: Boolean) = KeyGenParameterSpec.Builder(
-            ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            v.alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -64,7 +72,7 @@ object KeyManager {
             )
             // Adding a new fingerprint must not brick the vault (screen lock still guards it)
             .setInvalidatedByBiometricEnrollment(false)
-            .setUnlockedDeviceRequired(true)
+            .setUnlockedDeviceRequired(v.unlockedDeviceRequired)
             .apply { if (strongBox) setIsStrongBoxBacked(true) }
             .build()
 
@@ -80,7 +88,9 @@ object KeyManager {
     fun isStrongBox(): Boolean = runCatching {
         // Android 11 can't report the security level; treat it as TEE.
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return false
-        val key = keyStore().getKey(ALIAS, null) as? SecretKey ?: return false
+        val ks = keyStore()
+        val key = (ks.getKey(KekVersion.V2.alias, null) ?: ks.getKey(KekVersion.V1.alias, null)) as? SecretKey
+            ?: return false
         val factory = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore")
         val info = factory.getKeySpec(key, android.security.keystore.KeyInfo::class.java)
             as android.security.keystore.KeyInfo
@@ -89,21 +99,29 @@ object KeyManager {
 
     /**
      * Cipher to hand to BiometricPrompt. Encrypt mode on first run (no wrapped key yet:
-     * the new DEK gets wrapped), decrypt mode afterwards. Throws
+     * the new DEK gets wrapped by a new v2 key), decrypt mode with [v]'s key afterwards. Throws
      * KeyPermanentlyInvalidatedException if the screen lock was removed.
      */
-    fun unlockCipher(wrapped: WrappedKey?): Cipher {
-        val existing = keyStore().getKey(ALIAS, null) as? SecretKey
-        val key = existing ?: if (wrapped == null) createKey() else throw KeyMissingException()
+    fun unlockCipher(wrapped: WrappedKey?, v: KekVersion): Cipher {
+        if (wrapped == null) return wrapCipher()
+        val key = keyStore().getKey(v.alias, null) as? SecretKey ?: throw KeyMissingException()
         return Cipher.getInstance(TRANSFORM).apply {
-            if (wrapped == null) init(Cipher.ENCRYPT_MODE, key)
-            else init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, wrapped.iv))
+            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, wrapped.iv))
         }
     }
 
-    fun deleteKey() {
-        runCatching { keyStore().deleteEntry(ALIAS) }
+    /** Encrypt-mode cipher on a brand-new v2 key (any half-made v2 key from an interrupted move is replaced). */
+    fun wrapCipher(): Cipher {
+        runCatching { keyStore().deleteEntry(KekVersion.V2.alias) }
+        val key = createKey(KekVersion.V2)
+        return Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key) }
     }
+
+    fun deleteKey(v: KekVersion) {
+        runCatching { keyStore().deleteEntry(v.alias) }
+    }
+
+    fun deleteKey() = KekVersion.entries.forEach(::deleteKey)
 }
 
 /** AES-256-GCM with a raw key held in memory. Layout: iv(12) | ciphertext+tag. */

@@ -43,6 +43,16 @@ See [VERIFYING.md](VERIFYING.md) to check the permissions, the signing certifica
 - `ui/Theme.kt` themes, accents and fonts; `ui/ThemeRipple.kt` theme change animation; `ui/Kit.kt` shared controls
 - `ui/` Compose screens; `MainActivity.kt` lock gate, auto-lock, unlock flow
 
+## Contributors
+
+Thank you to everyone who has sent a pull request:
+
+- [@Schoudhary023](https://github.com/Schoudhary023): stronger backup encryption and safer backup import ([#1](https://github.com/yashsartanpara/TorchKeep/pull/1))
+- [@krsambhav](https://github.com/krsambhav): the redesigned interface with themes, accent colours and fonts ([#2](https://github.com/yashsartanpara/TorchKeep/pull/2))
+- [@deva-bolisetti](https://github.com/deva-bolisetti): choosing when TorchKeep locks after you switch apps ([#3](https://github.com/yashsartanpara/TorchKeep/pull/3))
+
+Pull requests are welcome. Please keep the app offline: no INTERNET permission, analytics or cloud sync.
+
 ## License
 
 TorchKeep is free software, licensed under the [GNU General Public License v3.0](LICENSE). You may use, study, modify and share it. If you distribute a modified version, you must release its source under the same license.

@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.UserNotAuthenticatedException
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -40,6 +41,7 @@ import com.captaintorch.vault.security.DataCipher
 import com.captaintorch.vault.security.KeyManager
 import com.captaintorch.vault.security.KeyMissingException
 import com.captaintorch.vault.security.Session
+import com.captaintorch.vault.security.KekVersion
 import com.captaintorch.vault.security.WrappedKey
 import com.captaintorch.vault.ui.Gate
 import com.captaintorch.vault.ui.GateScreen
@@ -69,6 +71,9 @@ class MainActivity : FragmentActivity() {
 
     private var pendingWrapped: WrappedKey? = null
     private var pendingCipher: Cipher? = null
+    private var pendingVersion: KekVersion = KekVersion.V2
+    /** Encrypt cipher on the new v2 key, waiting for the one-time "move to the new key" prompt. */
+    private var pendingMoveCipher: Cipher? = null
     private var started = false
     private var externalPending = false
     private var stoppedAt: Long? = null
@@ -185,6 +190,8 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         started = true
         if (gate == Gate.NoScreenLock && keyguard.isDeviceSecure) gate = Gate.Locked
+        // Coming back after a fresh (hopefully strong) unlock: try the key again
+        if (gate == Gate.KeyNotReleased) gate = Gate.Locked
         if (gate == Gate.Unlocked) {
             val expired = stoppedAt?.let { autoLock.isExpired(SystemClock.elapsedRealtime() - it, externalPending) } == true
             if (expired || keyguard.isDeviceLocked || !getSystemService(PowerManager::class.java).isInteractive) lock()
@@ -232,6 +239,7 @@ class MainActivity : FragmentActivity() {
         externalPending = false
         stoppedAt = null
         pendingCipher = null
+        pendingMoveCipher = null
         pendingWrapped = null
         unlockWhenReady = false
         Session.close()
@@ -246,7 +254,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && unlockWhenReady && gate == Gate.Locked && !keyguard.isDeviceLocked) {
+        if (hasFocus && unlockWhenReady && (gate == Gate.Locked || gate == Gate.KeyNotReleased) && !keyguard.isDeviceLocked) {
             unlockWhenReady = false
             startUnlock()
         }
@@ -255,19 +263,21 @@ class MainActivity : FragmentActivity() {
     private fun startUnlock() {
         if (!started || !getSystemService(PowerManager::class.java).isInteractive) return
         if (!keyguard.isDeviceSecure) { gate = Gate.NoScreenLock; return }
-        // The vault key only works while the phone is unlocked (setUnlockedDeviceRequired). Waking the
+        // Unlock only once the phone itself is unlocked (older v1 keys refuse to work before that). Waking the
         // screen can show this activity a moment before the lock screen is gone: wait instead of failing.
         if (keyguard.isDeviceLocked) { unlockWhenReady = true; return }
-        val wrapped = try {
+        val stored = try {
             repo.readWrappedKey()
         } catch (e: Exception) {
             gate = Gate.Broken("The vault key file on this phone is damaged."); return
         }
+        val wrapped = stored?.first
+        val version = stored?.second ?: KekVersion.V2
         if (wrapped == null && repo.hasData()) {
             gate = Gate.Broken("The vault key file is missing, so the saved cards can't be decrypted."); return
         }
         val cipher = try {
-            KeyManager.unlockCipher(wrapped)
+            KeyManager.unlockCipher(wrapped, version)
         } catch (e: KeyPermanentlyInvalidatedException) {
             gate = Gate.Broken(
                 "Your phone's screen lock was removed or reset, so Android destroyed the vault's hardware key. " +
@@ -275,11 +285,18 @@ class MainActivity : FragmentActivity() {
             ); return
         } catch (e: KeyMissingException) {
             gate = Gate.Broken("The vault's hardware key is gone (app data was partly cleared)."); return
+        } catch (e: UserNotAuthenticatedException) {
+            // Older v1 key (setUnlockedDeviceRequired): the Keystore only releases it after a strong unlock (PIN,
+            // pattern, password, fingerprint). Face unlock (weak) or Smart Lock leaves it locked even though
+            // the keyguard is gone. The key is fine; ask for a strong unlock and retry on the next one.
+            unlockWhenReady = true
+            gate = Gate.KeyNotReleased; return
         } catch (e: Exception) {
             if (keyguard.isDeviceLocked) { unlockWhenReady = true; gate = Gate.Locked; return }
             gate = Gate.Broken("Couldn't prepare the secure key: ${e.javaClass.simpleName}"); return
         }
         pendingWrapped = wrapped
+        pendingVersion = version
         pendingCipher = cipher
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock TorchKeep")
@@ -292,6 +309,7 @@ class MainActivity : FragmentActivity() {
     private val authCallback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
             val cipher = result.cryptoObject?.cipher ?: return
+            if (cipher === pendingMoveCipher) { finishMoveToV2(cipher); return }
             if (cipher !== pendingCipher || !started || keyguard.isDeviceLocked ||
                 !getSystemService(PowerManager::class.java).isInteractive) return
             pendingCipher = null
@@ -312,12 +330,49 @@ class MainActivity : FragmentActivity() {
                 appAlive = true
                 gate = Gate.Unlocked
                 restartIdleTimer()
+                if (wrapped != null && pendingVersion == KekVersion.V1) {
+                    // Let the first prompt finish closing before showing the second one
+                    handler.postDelayed({ startMoveToV2() }, MOVE_PROMPT_DELAY_MS)
+                }
             } catch (e: Exception) {
                 Session.close()
                 gate = Gate.Broken("Couldn't decrypt the vault (${e.javaClass.simpleName}).")
             } finally {
                 pendingWrapped = null
             }
+        }
+    }
+
+    /**
+     * One-time move of an older vault to the v2 key (no "unlocked device required" flag), so face unlock
+     * and Smart Lock users stop getting locked out. The vault is already open; the new key needs its own
+     * fingerprint/screen-lock check to wrap the data key. If the user cancels, it is offered again next unlock.
+     */
+    private fun startMoveToV2() {
+        if (gate != Gate.Unlocked || !started || !Session.isOpen) return
+        val cipher = try { KeyManager.wrapCipher() } catch (e: Exception) { return }
+        pendingMoveCipher = cipher
+        // A PIN/pattern check opens a system screen; don't let "lock immediately" fire mid-move
+        externalPending = true
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Finish TorchKeep update")
+            .setSubtitle("One more check moves your vault to its new secure key")
+            .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+            .build()
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+    }
+
+    private fun finishMoveToV2(cipher: Cipher) {
+        pendingMoveCipher = null
+        if (gate != Gate.Unlocked || !Session.isOpen) return
+        // Wrap a copy: Session keeps its own array and wipes it on lock
+        val dek = Session.key().copyOf()
+        try {
+            repo.saveWrappedKey(WrappedKey(cipher.iv, cipher.doFinal(dek)))
+        } catch (e: Exception) {
+            // Keep using v1; the move is offered again on the next unlock
+        } finally {
+            dek.fill(0)
         }
     }
 
@@ -331,5 +386,6 @@ class MainActivity : FragmentActivity() {
     companion object {
         private const val DRAFT_KEEP_MS = 10 * 60_000L
         private const val IDLE_LOCK_MS = 2 * 60_000L
+        private const val MOVE_PROMPT_DELAY_MS = 600L
     }
 }

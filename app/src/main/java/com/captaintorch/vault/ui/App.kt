@@ -660,7 +660,7 @@ private fun SecurityScreen(strongBox: Boolean, onBack: () -> Unit) {
     val points = listOf(
         "No internet permission" to "The app cannot connect to the internet at all. Nothing is uploaded, synced or tracked.",
         "Hardware-backed key" to (if (strongBox) "Your vault key lives in this phone's StrongBox secure chip." else "Your vault key lives in this phone's Trusted Execution Environment (secure hardware)."),
-        "Unlock every time" to "The hardware key works only after a fresh fingerprint or screen-lock check, and only while the phone is unlocked.",
+        "Unlock every time" to "The hardware key works only after a fresh fingerprint or screen-lock check, every single time.",
         "AES-256-GCM encryption" to "All cards are stored in one encrypted file. The decryption key exists in memory only while the vault is open.",
         "Auto-lock" to "More → Auto-lock sets how long the vault stays open while you're away. Immediately also locks after 2 minutes without a touch and allows 2 minutes for selected app-launched activities. Turning off the screen locks the vault with every setting.",
         "No screenshots" to "Screenshots and screen recording are blocked, and the app shows blank in Recents.",

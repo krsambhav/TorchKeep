@@ -73,7 +73,7 @@ class Appearance(private val prefs: SharedPreferences, existingUser: Boolean = f
     constructor(context: Context) : this(
         context.getSharedPreferences("ui", Context.MODE_PRIVATE),
         // A vault from an older version means this isn't a fresh install
-        existingUser = java.io.File(context.filesDir, "vault.key").exists() || java.io.File(context.filesDir, "vault.bin").exists(),
+        existingUser = java.io.File(context.filesDir, "vault.key").exists() || java.io.File(context.filesDir, "vault2.key").exists() || java.io.File(context.filesDir, "vault.bin").exists(),
     )
 
     private inline fun <reified T : Enum<T>> read(key: String, fallback: T): T =

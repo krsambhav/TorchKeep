@@ -5,6 +5,7 @@ import androidx.core.util.AtomicFile
 import com.captaintorch.vault.pay.PaySession
 import com.captaintorch.vault.reminder.Reminders
 import com.captaintorch.vault.security.DataCipher
+import com.captaintorch.vault.security.KekVersion
 import com.captaintorch.vault.security.KeyManager
 import com.captaintorch.vault.security.Session
 import com.captaintorch.vault.security.WrappedKey
@@ -14,8 +15,9 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Two files in app-private storage (never backed up):
- *   vault.key  DEK wrapped by the hardware KEK
+ * Files in app-private storage (never backed up):
+ *   vault2.key DEK wrapped by the v2 hardware KEK (current)
+ *   vault.key  DEK wrapped by the v1 KEK (older installs; deleted once moved to v2)
  *   vault.bin  AES-GCM(DEK, JSON of all cards)
  * Decrypted data exists only in memory while unlocked.
  */
@@ -23,6 +25,7 @@ class VaultRepository(context: Context) {
     private val appContext = context.applicationContext
     private val dataFile = AtomicFile(File(context.filesDir, "vault.bin"))
     private val keyFile = AtomicFile(File(context.filesDir, "vault.key"))
+    private val keyFileV2 = AtomicFile(File(context.filesDir, "vault2.key"))
 
     /** Card photos were a short-lived feature (removed); delete any left on the phone. */
     private val oldArtDir = File(context.filesDir, "art")
@@ -32,10 +35,19 @@ class VaultRepository(context: Context) {
 
     fun hasData(): Boolean = dataFile.baseFile.exists()
 
-    fun readWrappedKey(): WrappedKey? =
-        if (keyFile.baseFile.exists()) WrappedKey.decode(keyFile.readFully()) else null
+    /** The wrapped DEK and which KEK wrapped it; v2 wins when both exist (a move to v2 was interrupted after saving). */
+    fun readWrappedKey(): Pair<WrappedKey, KekVersion>? = when {
+        keyFileV2.baseFile.exists() -> WrappedKey.decode(keyFileV2.readFully()) to KekVersion.V2
+        keyFile.baseFile.exists() -> WrappedKey.decode(keyFile.readFully()) to KekVersion.V1
+        else -> null
+    }
 
-    fun saveWrappedKey(w: WrappedKey) = write(keyFile, w.encode())
+    /** New wrapped keys are always v2. Saving it retires the v1 file and key. */
+    fun saveWrappedKey(w: WrappedKey) {
+        write(keyFileV2, w.encode())
+        if (keyFile.baseFile.exists()) keyFile.delete()
+        KeyManager.deleteKey(KekVersion.V1)
+    }
 
     /** Call after Session.open. */
     fun load() {
@@ -90,6 +102,7 @@ class VaultRepository(context: Context) {
         Reminders.clear(appContext)
         dataFile.delete()
         keyFile.delete()
+        keyFileV2.delete()
         KeyManager.deleteKey()
         _data.value = VaultData()
     }

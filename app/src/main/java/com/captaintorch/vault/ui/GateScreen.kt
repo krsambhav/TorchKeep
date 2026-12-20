@@ -45,6 +45,8 @@ sealed interface Gate {
     data object Unlocked : Gate
     data object NoScreenLock : Gate
     data class Broken(val reason: String) : Gate
+    /** Keystore still treats the phone as locked (it was unlocked by face unlock or Smart Lock). Cards are fine. */
+    data object KeyNotReleased : Gate
 }
 
 @Composable
@@ -92,6 +94,26 @@ fun GateScreen(gate: Gate, onUnlock: () -> Unit, onEraseVault: () -> Unit) {
                 }
 
                 is Gate.Broken -> BrokenContent(gate.reason, onUnlock, onEraseVault)
+
+                Gate.KeyNotReleased -> {
+                    Icon(Icons.Rounded.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Spacer(Modifier.height(16.dp))
+                    Text("Unlock your phone with fingerprint or PIN", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Your cards are safe. Android keeps the vault key locked when the phone was opened with face unlock or Smart Lock (trusted place or device).",
+                        textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Lock your phone, unlock it with your fingerprint, PIN, pattern or password, and TorchKeep opens again.",
+                        textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(28.dp))
+                    PrimaryButton(onClick = onUnlock, modifier = Modifier.widthIn(min = 220.dp)) {
+                        Icon(Icons.Rounded.Fingerprint, null); Text("  Try again")
+                    }
+                }
 
                 Gate.Unlocked -> Unit
             }
