@@ -12,7 +12,8 @@ data class NfcCard(
     val label: String?,
 )
 
-class EmvException(message: String) : Exception(message)
+/** [detail] is a short, card-number-free trace of what the card answered, shown to help with bug reports. */
+class EmvException(message: String, val detail: String? = null) : Exception(message)
 
 /** Minimal BER-TLV parser for EMV responses. */
 object Tlv {
@@ -79,12 +80,18 @@ class EmvReader(
 ) {
     private val random = SecureRandom()
 
+    /**
+     * Steps and status words only (e.g. "PPSE 9000", "SEL A0000005241010 6A82", "GPO 6985").
+     * AIDs are public network identifiers; no record data, card number or name goes in here.
+     */
+    val trace = mutableListOf<String>()
+
     fun read(): NfcCard {
-        val ppse = command(select("2PAY.SYS.DDF01".toByteArray(Charsets.US_ASCII)))
+        val ppse = command(select("2PAY.SYS.DDF01".toByteArray(Charsets.US_ASCII)), "PPSE")
         val aids = ppse?.let { r -> Tlv.findAll(Tlv.parse(r), 0x4F).map { it.value } }.orEmpty().ifEmpty { KNOWN_AIDS }
 
         for (aid in aids) {
-            val fci = command(select(aid)) ?: continue
+            val fci = command(select(aid), "SEL ${aid.hex()}") ?: continue
             val fciTlv = Tlv.parse(fci)
             val label = Tlv.find(fciTlv, 0x50)?.value?.let { String(it, Charsets.US_ASCII).trim() }?.takeIf { it.isNotEmpty() }
             val pdol = Tlv.find(fciTlv, 0x9F38)?.value
@@ -93,7 +100,7 @@ class EmvReader(
             collected += fciTlv
             var afl: ByteArray? = null
             for (ttq in TTQS) {
-                val gpo = command(gpo(pdol, ttq)) ?: continue
+                val gpo = command(gpo(pdol, ttq), "GPO") ?: continue
                 val t = Tlv.parse(gpo)
                 collected += t
                 Tlv.find(t, 0x80)?.value?.let { if (it.size > 2) afl = it.copyOfRange(2, it.size) }
@@ -103,10 +110,14 @@ class EmvReader(
             extract(collected, label)?.let { return it }
 
             val records = afl?.let { readAfl(it) } ?: bruteForceRecords()
+            trace += (if (afl != null) "AFL" else "SCAN") + " ${records.size} tags"
             collected += records
             extract(collected, label)?.let { return it }
         }
-        throw EmvException("Couldn't read a card number. Hold the card still, flat against the back of the phone, and try again.")
+        throw EmvException(
+            "Couldn't read a card number. Hold the card still, flat against the back of the phone, and try again.",
+            trace.joinToString(" · "),
+        )
     }
 
     // ── APDUs ────────────────────────────────────────────────────────────────
@@ -124,17 +135,17 @@ class EmvReader(
         byteArrayOf(0x00, 0xB2.toByte(), rec.toByte(), ((sfi shl 3) or 4).toByte(), 0x00)
 
     /** Sends an APDU; returns the data on 9000, follows 61xx / 6Cxx, null on any error status. */
-    private fun command(apdu: ByteArray): ByteArray? {
+    private fun command(apdu: ByteArray, step: String? = null): ByteArray? {
         var resp = transceive(apdu)
         repeat(3) {
-            if (resp.size < 2) return null
+            if (resp.size < 2) { step?.let { trace += "$it short" }; return null }
             val sw1 = resp[resp.size - 2].toInt() and 0xFF
             val sw2 = resp[resp.size - 1]
             when (sw1) {
-                0x90 -> return resp.copyOfRange(0, resp.size - 2)
+                0x90 -> { step?.let { trace += "$it 9000" }; return resp.copyOfRange(0, resp.size - 2) }
                 0x61 -> resp = transceive(byteArrayOf(0x00, 0xC0.toByte(), 0x00, 0x00, sw2))
                 0x6C -> resp = transceive(apdu.copyOf(apdu.size - 1) + byteArrayOf(sw2))
-                else -> return null
+                else -> { step?.let { trace += "$it " + resp.copyOfRange(resp.size - 2, resp.size).hex() }; return null }
             }
         }
         return null

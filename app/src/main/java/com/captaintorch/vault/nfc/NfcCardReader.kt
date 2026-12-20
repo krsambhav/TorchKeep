@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.nfc.NfcAdapter
 import android.nfc.tech.IsoDep
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 
@@ -24,23 +25,34 @@ object NfcCardReader {
             return
         }
         val main = Handler(Looper.getMainLooper())
+        // A longer presence-check interval: some NFC controllers drop an ISO-DEP card when the
+        // presence check lands between the many EMV commands (seen as "tag lost" mid-read).
+        val options = Bundle().apply { putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1_000) }
         adapter.enableReaderMode(
             activity,
             { tag ->
+                val techs = tag.techList.joinToString(",") { it.substringAfterLast('.') }
+                var reader: EmvReader? = null
                 val result = runCatching {
-                    val iso = IsoDep.get(tag) ?: throw EmvException("This card doesn't support contactless reading.")
+                    val iso = IsoDep.get(tag)
+                        ?: throw EmvException("This card doesn't support contactless reading.", "tech $techs")
                     iso.use {
                         it.connect()
                         it.timeout = 5_000
-                        EmvReader(transceive = { apdu -> it.transceive(apdu) }).read()
+                        EmvReader(transceive = { apdu -> it.transceive(apdu) }).also { r -> reader = r }.read()
                     }
                 }.recoverCatching { e ->
-                    throw if (e is EmvException) e else EmvException("The card moved away too quickly. Hold it still and try again.")
+                    if (e is EmvException) throw EmvException(e.message.orEmpty(), "tech $techs · ${e.detail.orEmpty()}")
+                    val steps = reader?.trace?.joinToString(" · ").orEmpty()
+                    throw EmvException(
+                        "The card moved away too quickly. Hold it still and try again.",
+                        "tech $techs · ${e.javaClass.simpleName}" + (if (steps.isNotEmpty()) " after $steps" else ""),
+                    )
                 }
                 main.post { onResult(result) }
             },
             NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
-            null,
+            options,
         )
     }
 
