@@ -1,6 +1,6 @@
 package com.captaintorch.vault.ui
 
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import android.os.Build
@@ -128,11 +128,12 @@ fun VaultTopBar(title: @Composable () -> Unit, navigationIcon: @Composable () ->
     }
 }
 
-/** True when the text is large for the width of the screen: rows then drop their small icons so the words still fit. */
+/** Width of [text] on one line, for deciding what fits beside it. */
 @Composable
-fun isTight(): Boolean {
-    val c = LocalConfiguration.current
-    return c.screenWidthDp / (c.fontScale * LocalAppearance.current.size.scale) < 350f
+fun textWidth(text: String, style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer(1)
+    val density = LocalDensity.current
+    return remember(text, style, density) { with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1, density = density).size.width.toDp() } }
 }
 
 /** Keeps the phone's text scale from growing past [max] where the space is fixed, such as on a card face. */
@@ -164,7 +165,8 @@ fun Panel(
 
 @Composable
 fun PrimaryButton(
-    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, content: @Composable RowScope.() -> Unit,
+    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding, content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val cs = MaterialTheme.colorScheme
@@ -174,7 +176,7 @@ fun PrimaryButton(
             containerColor = if (danger) cs.error else cs.primary, contentColor = if (danger) cs.onError else cs.onPrimary,
             disabledContainerColor = LocalVaultExtras.current.fill, disabledContentColor = cs.onSurfaceVariant,
         ),
-        elevation = null, interactionSource = source, content = content,
+        elevation = null, contentPadding = contentPadding, interactionSource = source, content = content,
     )
 }
 

@@ -43,7 +43,11 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Event
@@ -564,6 +568,17 @@ fun CreditListContent(
                 }
                 item(key = "view-toggle") {
                     var bankMenu by remember { mutableStateOf(false) }
+                    val filterName = bankFilter ?: "All banks"
+                    val filterText = "$filterName · ${shown.size}"
+                    val labels = MaterialTheme.typography.labelLarge
+                    val filterWidth = textWidth(filterText, labels)
+                    val sortWidth = textWidth(sort.short, labels)
+                    BoxWithConstraints { // The sort button gives up its label, then the filter its count, before the filter's name is cut
+                    val room = maxWidth - TOGGLE_WIDTH - 6.dp - TOOLBAR_CHROME * 2
+                    val showSort = if (banks.size >= 2) filterWidth + 6.dp + sortWidth + 6.dp <= room
+                        else textWidth("${shown.size} cards", MaterialTheme.typography.titleSmall) + sortWidth + 14.dp <= room + TOOLBAR_CHROME
+                    val showCount = filterWidth + 6.dp <= room
+                    val nameFits = textWidth(filterName, labels) + 6.dp <= room
                     Row(Modifier.fillMaxWidth().padding(top = if (stack) 10.dp else 2.dp, bottom = if (stack) 8.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (banks.size < 2) Text(
                             "${shown.size} card${if (shown.size == 1) "" else "s"}",
@@ -572,7 +587,7 @@ fun CreditListContent(
                         )
                         if (banks.size >= 2) Box(Modifier.weight(1f)) {
                             ToolbarDropdownButton(
-                                Icons.Rounded.FilterList, (bankFilter ?: "All banks") + if (isTight()) "" else " · ${shown.size}", highlighted = bankFilter != null,
+                                Icons.Rounded.FilterList, if (showCount) filterText else if (bankFilter == null && !nameFits) "All" else filterName, highlighted = bankFilter != null,
                             ) { bankMenu = true }
                             VaultMenu(bankMenu, { bankMenu = false }) {
                                 DropdownMenuItem(
@@ -590,7 +605,7 @@ fun CreditListContent(
                             }
                         }
                         Box {
-                            ToolbarDropdownButton(Icons.AutoMirrored.Rounded.Sort, if (isTight()) "" else sort.short, says = "Sort by ${sort.short}") { sortMenu = true }
+                            ToolbarDropdownButton(Icons.AutoMirrored.Rounded.Sort, if (showSort) sort.short else "", says = "Sort by ${sort.short}") { sortMenu = true }
                             VaultMenu(sortMenu, { sortMenu = false }) {
                                 CardSort.entries.forEach { o ->
                                     DropdownMenuItem(
@@ -602,7 +617,8 @@ fun CreditListContent(
                             }
                         }
                         Spacer(Modifier.width(6.dp))
-                        Segmented(VIEWS, view, ::setView, Modifier.width(126.dp))
+                        Segmented(VIEWS, view, ::setView, Modifier.width(TOGGLE_WIDTH))
+                    }
                     }
                 }
 
@@ -761,6 +777,10 @@ internal fun rememberFabExpanded(state: LazyListState): Boolean {
     return expanded
 }
 
+/** Width of a toolbar button without its label: padding, icon and caret. */
+private val TOOLBAR_CHROME = 51.dp
+private val TOGGLE_WIDTH = 126.dp
+
 /** Compact toolbar button: icon + short label + caret, used for the bank filter and sort menus. */
 @Composable
 private fun ToolbarDropdownButton(
@@ -836,24 +856,37 @@ internal fun PinButton(pinned: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** True inside a [FitRow] with no room for icons: its buttons then show only their words, so none of them is cut off. */
+private val LocalWordsOnly = staticCompositionLocalOf { false }
+
 /**
  * One row of buttons that always fills the width exactly: each child gets its natural (label) width plus an equal share
- * of what is left, or shrinks by the same factor when they don't fit. With [lastAtEnd] the last child keeps its own size.
+ * of what is left. If the labels don't fit beside their icons, every button in the row drops its icon.
+ * With [lastAtEnd] the last child keeps its own size.
  */
 @Composable
 internal fun FitRow(modifier: Modifier = Modifier, spacing: Dp, lastAtEnd: Boolean = false, content: @Composable () -> Unit) {
-    Layout({ CapTextScale(1.3f, content) }, modifier.fillMaxWidth()) { measurables, constraints ->
-        val n = measurables.size
-        if (n == 0) return@Layout layout(constraints.maxWidth, 0) {}
+    SubcomposeLayout(modifier.fillMaxWidth()) { constraints ->
         val gap = spacing.roundToPx()
-        val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val fixed = if (lastAtEnd) natural.last() else 0
-        val flexible = if (lastAtEnd) natural.dropLast(1) else natural
+        fun compose(wordsOnly: Boolean) = subcompose(wordsOnly) {
+            CompositionLocalProvider(LocalWordsOnly provides wordsOnly) { CapTextScale(1.3f, content) }
+        }
+        fun natural(of: List<Measurable>) = of.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        var measurables = compose(false)
+        var widths = natural(measurables)
+        if (widths.sum() + gap * (widths.size - 1) > constraints.maxWidth) {
+            measurables = compose(true)
+            widths = natural(measurables)
+        }
+        val n = widths.size
+        if (n == 0) return@SubcomposeLayout layout(constraints.maxWidth, 0) {}
+        val fixed = if (lastAtEnd) widths.last() else 0
+        val flexible = if (lastAtEnd) widths.dropLast(1) else widths
         val room = (constraints.maxWidth - gap * (n - 1) - fixed).coerceAtLeast(0)
         val sum = flexible.sum().coerceAtLeast(1)
         val extra = (room - sum) / flexible.size.coerceAtLeast(1)
-        val widths = flexible.map { if (sum <= room) it + extra else (it.toFloat() * room / sum).toInt() } + if (lastAtEnd) listOf(fixed) else emptyList()
-        val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i].coerceAtLeast(0))) }
+        val final = flexible.map { if (sum <= room) it + extra else (it.toFloat() * room / sum).toInt() } + if (lastAtEnd) listOf(fixed) else emptyList()
+        val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(final[i].coerceAtLeast(0))) }
         val h = placeables.maxOf { it.height }
         layout(constraints.maxWidth, h) {
             var x = 0
@@ -899,6 +932,8 @@ private fun QuickCopyRow(card: CreditCard, modifier: Modifier = Modifier, onTogg
 /** Copies a field. The icon turns into a tick for a moment, so it's clear which field is on the clipboard. */
 @Composable
 internal fun CopyButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector = Icons.Rounded.ContentCopy, onClick: () -> Unit) {
+    // With no room for the icon, the label itself shows that it was copied
+    val tight = LocalWordsOnly.current
     val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val tint = if (enabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f)
@@ -908,12 +943,10 @@ internal fun CopyButton(label: String, modifier: Modifier = Modifier, enabled: B
     Row(
         modifier.pressScale(source, 0.96f).height(38.dp).clip(RoundedCornerShape(11.dp)).background(LocalVaultExtras.current.fill)
             .clickable(source, ripple(), enabled = enabled) { taps++; onClick() }
-            .padding(horizontal = if (isTight()) 6.dp else 8.dp),
+            .padding(horizontal = if (tight) 3.dp else 8.dp), // a tight row shares out what is left, so the visible inset is larger
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // With no room for the icon, the label itself shows that it was copied
-        val tight = isTight()
         if (!tight) {
             Swap(done) { d -> Icon(if (d) Icons.Rounded.Check else icon, null, Modifier.size(15.dp), tint = if (d) cs.primary else tint) }
             Spacer(Modifier.width(5.dp))
@@ -1136,9 +1169,16 @@ fun CreditDetailScreen(
         )
         if (hasCvv) {
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryButton(onClick = { share(false) }, modifier = Modifier.weight(1f)) { Text("Without CVV", maxLines = 1) }
-                SoftButton(onClick = { share(true) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("With CVV", maxLines = 1) }
+            val longest = textWidth("Without CVV", MaterialTheme.typography.labelLarge)
+            val pad = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            val without = @Composable { m: Modifier -> PrimaryButton(onClick = { share(false) }, modifier = m, contentPadding = pad) { Text("Without CVV", maxLines = 1) } }
+            val with = @Composable { m: Modifier -> SoftButton(onClick = { share(true) }, modifier = m.height(48.dp), contentPadding = pad) { Text("With CVV", maxLines = 1) } }
+            BoxWithConstraints {
+                if ((maxWidth - 8.dp) / 2 - 24.dp >= longest) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    without(Modifier.weight(1f)); with(Modifier.weight(1f))
+                } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    without(Modifier.fillMaxWidth()); with(Modifier.fillMaxWidth())
+                }
             }
         }
     }
@@ -1349,17 +1389,26 @@ fun CreditEditScreen(
 
             // Fill from the card itself
             // One row: Tap card | Scan photo | paste. Tight padding and single-line labels so nothing wraps.
-            val fillPad = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+            CapTextScale(1.3f) {
+            val longest = textWidth("Scan photo", MaterialTheme.typography.labelLarge)
+            BoxWithConstraints {
+            // Half of what the paste button (46) and the gaps (16) leave, less the padding (20) and icon (24)
+            val icons = (maxWidth - 62.dp) / 2 - 44.dp >= longest
+            val fillPad = PaddingValues(horizontal = if (icons) 10.dp else 3.dp, vertical = 8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SoftButton(onClick = { fillMsg = null; nfcOpen = true }, modifier = Modifier.weight(1f), contentPadding = fillPad) {
-                    Icon(Icons.Rounded.Nfc, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                SoftButton(onClick = { fillMsg = null; nfcOpen = true }, modifier = Modifier.weight(if (icons) 1f else 0.8f), contentPadding = fillPad) {
+                    if (icons) {
+                        Icon(Icons.Rounded.Nfc, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text("Tap card", maxLines = 1, softWrap = false)
                 }
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f)) { // the longer label gets more of a tight row
                     SoftButton(onClick = { scanMenu = true }, enabled = !scanning, modifier = Modifier.fillMaxWidth(), contentPadding = fillPad) {
-                        Icon(Icons.Rounded.DocumentScanner, null, Modifier.size(18.dp).then(if (scanning) Modifier.breathe() else Modifier))
-                        Spacer(Modifier.width(6.dp))
+                        if (icons) {
+                            Icon(Icons.Rounded.DocumentScanner, null, Modifier.size(18.dp).then(if (scanning) Modifier.breathe() else Modifier))
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Text(if (scanning) "Reading…" else "Scan photo", maxLines = 1, softWrap = false)
                     }
                     VaultMenu(scanMenu, { scanMenu = false }) {
@@ -1379,6 +1428,8 @@ fun CreditEditScreen(
                 SoftButton(onClick = ::pasteFromClipboard, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                     Icon(Icons.Rounded.ContentPaste, "Paste card details", Modifier.size(18.dp))
                 }
+            }
+            }
             }
             fillMsg?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
