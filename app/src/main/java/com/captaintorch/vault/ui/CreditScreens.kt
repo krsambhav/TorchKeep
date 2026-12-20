@@ -1659,7 +1659,6 @@ private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -
     val activity = remember(ctx) { ctx.findActivity() }
     val availability = remember(open) { NfcCardReader.availability(ctx) }
     var error by remember(open) { mutableStateOf<String?>(null) }
-    var detail by remember(open) { mutableStateOf<String?>(null) }
     var slowHint by remember(open) { mutableStateOf(false) }
 
     if (open && availability == NfcCardReader.Availability.READY && activity != null) {
@@ -1667,7 +1666,6 @@ private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -
             NfcCardReader.start(activity) { r ->
                 r.onSuccess(onCard).onFailure {
                     error = it.message ?: "Couldn't read the card. Try again."
-                    detail = (it as? com.captaintorch.vault.nfc.EmvException)?.detail
                 }
             }
             onDispose { NfcCardReader.stop(activity) }
@@ -1709,10 +1707,6 @@ private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -
             )
         }
         error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        // Card-number-free trace (tag type, steps, status codes) so a screenshot is enough for a bug report
-        detail?.let {
-            Text("Details: $it", Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-        }
     }
 }
 
