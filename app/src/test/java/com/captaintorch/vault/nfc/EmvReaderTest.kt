@@ -3,6 +3,7 @@ package com.captaintorch.vault.nfc
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.IOException
 import java.time.LocalDate
 
 class EmvReaderTest {
@@ -79,5 +80,53 @@ class EmvReaderTest {
 
     @Test(expected = EmvException::class) fun nothingReadableThrows() {
         EmvReader({ h("6A82") }).read()
+    }
+
+    /** A card that refuses some GPO requests and then has to be selected again, as real ones can. */
+    private fun fussyCard(accepts: (ttq: String, amount: String) -> Boolean): (ByteArray) -> ByteArray {
+        val fci = tlv("6F", tlv("A5", tlv("9F38", h("9F66049F02069F37049F1A02")))) + OK
+        var selected = false
+        return { apdu ->
+            val hex = apdu.hex()
+            when {
+                hex.startsWith("00A40400") && hex.contains("A0000000031010") -> { selected = true; fci }
+                hex.startsWith("80A80000") && selected && accepts(hex.substring(14, 22), hex.substring(22, 34)) ->
+                    tlv("77", tlv("57", h("4111111111111111D2812F"))) + OK
+                hex.startsWith("80A80000") -> { selected = false; h("6985") }
+                else -> NOT_FOUND
+            }
+        }
+    }
+
+    @Test fun refusedRequestIsRetriedAfterSelectingAgain() {
+        assertEquals("4111111111111111", EmvReader(fussyCard { ttq, _ -> ttq == "B620C000" }).read().number)
+    }
+
+    @Test fun everyRequestAsksAboutZeroRupees() {
+        val amounts = mutableListOf<String>()
+        runCatching { EmvReader(fussyCard { _, amount -> amounts += amount; false }).read() }
+        assertEquals(true, amounts.isNotEmpty())
+        assertEquals(listOf("000000000000"), amounts.distinct())
+    }
+
+    @Test fun momentaryDropIsRetried() {
+        val rec = tlv("70", tlv("57", h("4111111111111111D2812F")))
+        var drops = 2
+        var pauses = 0
+        val c = retryOnDrop(3, { pauses++ }) {
+            val card = fakeCard(rec)
+            EmvReader({ apdu -> if (apdu[0] == 0x80.toByte() && drops-- > 0) throw IOException("Transceive failed") else card(apdu) }).read()
+        }
+        assertEquals("4111111111111111", c.number)
+        assertEquals(2, pauses)
+    }
+
+    @Test fun lastingDropAndUnreadableCardAreNotRetriedForever() {
+        var tries = 0
+        assertEquals(true, runCatching { retryOnDrop(3, {}) { tries++; throw IOException("gone") } }.exceptionOrNull() is IOException)
+        assertEquals(3, tries)
+        tries = 0
+        assertEquals(true, runCatching { retryOnDrop(3, {}) { tries++; throw EmvException("no") } }.exceptionOrNull() is EmvException)
+        assertEquals(1, tries)
     }
 }

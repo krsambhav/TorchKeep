@@ -1,5 +1,6 @@
 package com.captaintorch.vault.nfc
 
+import java.io.IOException
 import java.security.SecureRandom
 import java.time.LocalDate
 
@@ -14,6 +15,18 @@ data class NfcCard(
 
 /** [detail] is a short, card-number-free trace of what the card answered, shown to help with bug reports. */
 class EmvException(message: String, val detail: String? = null) : Exception(message)
+
+/** Runs [block] again when the radio link drops for a moment; any other failure is final. */
+internal fun <T> retryOnDrop(attempts: Int, pause: () -> Unit, block: () -> T): T {
+    repeat(attempts - 1) {
+        try {
+            return block()
+        } catch (e: IOException) {
+            pause()
+        }
+    }
+    return block()
+}
 
 /** Minimal BER-TLV parser for EMV responses. */
 object Tlv {
@@ -99,7 +112,9 @@ class EmvReader(
             val collected = mutableListOf<Tlv.Node>()
             collected += fciTlv
             var afl: ByteArray? = null
-            for (ttq in TTQS) {
+            for ((i, ttq) in TTQS.withIndex()) {
+                // A refused GPO can end the application, so select it again before the next attempt
+                if (i > 0) command(select(aid), "RESEL") ?: break
                 val gpo = command(gpo(pdol, ttq), "GPO") ?: continue
                 val t = Tlv.parse(gpo)
                 collected += t
@@ -109,13 +124,16 @@ class EmvReader(
             }
             extract(collected, label)?.let { return it }
 
-            val records = afl?.let { readAfl(it) } ?: bruteForceRecords()
+            val records = afl?.let { readAfl(it) } ?: run {
+                command(select(aid), "RESEL")
+                bruteForceRecords()
+            }
             trace += (if (afl != null) "AFL" else "SCAN") + " ${records.size} tags"
             collected += records
             extract(collected, label)?.let { return it }
         }
         throw EmvException(
-            "Couldn't read a card number. Hold the card still, flat against the back of the phone, and try again.",
+            "This card didn't share its number. Use Scan photo or type the details.",
             trace.joinToString(" · "),
         )
     }

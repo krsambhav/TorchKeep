@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Event
@@ -74,8 +75,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.core.content.FileProvider
-import com.captaintorch.vault.nfc.NfcCard
-import com.captaintorch.vault.nfc.NfcCardReader
 import com.captaintorch.vault.parse.CardScanner
 import java.io.File
 import kotlinx.coroutines.launch
@@ -984,11 +983,11 @@ internal fun FitIconLabel(icon: @Composable () -> Unit, label: @Composable () ->
 
 /** Two states of one small thing trading places: fade with a slight scale, interruptible. */
 @Composable
-internal fun <T> Swap(state: T, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+internal fun <T> Swap(state: T, modifier: Modifier = Modifier, align: Alignment = Alignment.Center, content: @Composable (T) -> Unit) {
     AnimatedContent(
         state, modifier,
         transitionSpec = { (fadeIn(Motion.std(180)) + scaleIn(Motion.std(180), 0.8f)) togetherWith (fadeOut(Motion.std(110)) + scaleOut(Motion.std(110), 0.8f)) using null },
-        contentAlignment = Alignment.Center, label = "swap",
+        contentAlignment = align, label = "swap",
     ) { content(it) }
 }
 
@@ -1196,9 +1195,16 @@ fun CreditDetailScreen(
         )
         if (hasCvv) {
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryButton(onClick = { share(false) }, modifier = Modifier.weight(1f)) { Text("Without CVV", maxLines = 1) }
-                SoftButton(onClick = { share(true) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("With CVV", maxLines = 1) }
+            val longest = textWidth("Without CVV", MaterialTheme.typography.labelLarge)
+            val pad = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            val without = @Composable { m: Modifier -> PrimaryButton(onClick = { share(false) }, modifier = m, contentPadding = pad) { Text("Without CVV", maxLines = 1) } }
+            val with = @Composable { m: Modifier -> SoftButton(onClick = { share(true) }, modifier = m.height(48.dp), contentPadding = pad) { Text("With CVV", maxLines = 1) } }
+            BoxWithConstraints {
+                if ((maxWidth - 8.dp) / 2 - 24.dp >= longest) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    without(Modifier.weight(1f)); with(Modifier.weight(1f))
+                } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    without(Modifier.fillMaxWidth()); with(Modifier.fillMaxWidth())
+                }
             }
         }
     }
@@ -1218,7 +1224,7 @@ private val PICKABLE = listOf(
     Network.DINERS, Network.DISCOVER, Network.JCB, Network.UNKNOWN,
 )
 
-private fun Context.findActivity(): Activity? {
+internal fun Context.findActivity(): Activity? {
     var c: Context? = this
     while (c is ContextWrapper) { if (c is Activity) return c; c = c.baseContext }
     return null
@@ -1430,17 +1436,26 @@ fun CreditEditScreen(
 
             // Fill from the card itself
             // One row: Tap card | Scan photo | paste. Tight padding and single-line labels so nothing wraps.
-            val fillPad = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+            CapTextScale(1.3f) {
+            val longest = textWidth("Scan photo", MaterialTheme.typography.labelLarge)
+            BoxWithConstraints {
+            // Half of what the paste button (46) and the gaps (16) leave, less the padding (20) and icon (24)
+            val icons = (maxWidth - 62.dp) / 2 - 44.dp >= longest
+            val fillPad = PaddingValues(horizontal = if (icons) 10.dp else 3.dp, vertical = 8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SoftButton(onClick = { fillMsg = null; nfcOpen = true }, modifier = Modifier.weight(1f), contentPadding = fillPad) {
-                    Icon(Icons.Rounded.Nfc, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                SoftButton(onClick = { fillMsg = null; nfcOpen = true }, modifier = Modifier.weight(if (icons) 1f else 0.8f), contentPadding = fillPad) {
+                    if (icons) {
+                        Icon(Icons.Rounded.Nfc, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text("Tap card", maxLines = 1, softWrap = false)
                 }
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f)) { // the longer label gets more of a tight row
                     SoftButton(onClick = { scanMenu = true }, enabled = !scanning, modifier = Modifier.fillMaxWidth(), contentPadding = fillPad) {
-                        Icon(Icons.Rounded.DocumentScanner, null, Modifier.size(18.dp).then(if (scanning) Modifier.breathe() else Modifier))
-                        Spacer(Modifier.width(6.dp))
+                        if (icons) {
+                            Icon(Icons.Rounded.DocumentScanner, null, Modifier.size(18.dp).then(if (scanning) Modifier.breathe() else Modifier))
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Text(if (scanning) "Reading…" else "Scan photo", maxLines = 1, softWrap = false)
                     }
                     VaultMenu(scanMenu, { scanMenu = false }) {
@@ -1460,6 +1475,8 @@ fun CreditEditScreen(
                 SoftButton(onClick = ::pasteFromClipboard, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                     Icon(Icons.Rounded.ContentPaste, "Paste card details", Modifier.size(18.dp))
                 }
+            }
+            }
             }
             fillMsg?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1668,7 +1685,7 @@ fun CreditEditScreen(
         }
     }
 
-    NfcDialog(
+    TapCardDialog(
         open = nfcOpen,
         onDismiss = { nfcOpen = false },
         onOpenSettings = {
@@ -1681,64 +1698,6 @@ fun CreditEditScreen(
             fill(c.number, c.expMonth, c.expYear, c.holder, "Card tap")
         },
     )
-}
-
-@Composable
-private fun NfcDialog(open: Boolean, onDismiss: () -> Unit, onOpenSettings: () -> Unit, onCard: (NfcCard) -> Unit) {
-    val ctx = LocalContext.current
-    val activity = remember(ctx) { ctx.findActivity() }
-    val availability = remember(open) { NfcCardReader.availability(ctx) }
-    var error by remember(open) { mutableStateOf<String?>(null) }
-    var slowHint by remember(open) { mutableStateOf(false) }
-
-    if (open && availability == NfcCardReader.Availability.READY && activity != null) {
-        DisposableEffect(activity) {
-            NfcCardReader.start(activity) { r ->
-                r.onSuccess(onCard).onFailure {
-                    ErrorLog.record(ctx, "Tap card (NFC) read", it)
-                    error = it.message ?: "Couldn't read the card. Try again."
-                }
-            }
-            onDispose { NfcCardReader.stop(activity) }
-        }
-        LaunchedEffect(Unit) { kotlinx.coroutines.delay(8_000); slowHint = true }
-    }
-
-    VaultDialog(
-        open, onDismiss,
-        title = when (availability) {
-            NfcCardReader.Availability.READY -> "Hold your card to the phone"
-            NfcCardReader.Availability.OFF -> "NFC is off"
-            NfcCardReader.Availability.MISSING -> "No NFC on this phone"
-        },
-        buttons = {
-            TextButton(onClick = onDismiss) { Text(if (availability == NfcCardReader.Availability.READY) "Cancel" else "Close") }
-            if (availability == NfcCardReader.Availability.OFF) PrimaryButton(onClick = onOpenSettings) { Text("Open settings") }
-        },
-    ) {
-        if (availability == NfcCardReader.Availability.READY) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Contactless, null, Modifier.size(56.dp).breathe(), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-        Text(
-            when (availability) {
-                NfcCardReader.Availability.READY ->
-                    "Place a contactless card flat on the back of the phone and keep it still for a second. " +
-                        "Only the number and expiry are read (sometimes the name). No payment is made, and the CVV can't be read this way."
-                NfcCardReader.Availability.OFF -> "Turn on NFC in Settings, then tap \"Tap card\" again."
-                NfcCardReader.Availability.MISSING -> "This phone can't read cards by tap. Use Scan photo or type the details."
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (slowHint && error == null) {
-            Text(
-                "Nothing yet? The NFC spot is often near the camera or the middle of the back. Slide the card slowly around it, and take it out of a thick or metal case.",
-                Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    }
 }
 
 /** Main action of a form, always in reach above the keyboard. */

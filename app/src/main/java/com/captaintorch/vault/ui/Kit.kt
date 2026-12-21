@@ -1,5 +1,6 @@
 package com.captaintorch.vault.ui
 
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -135,6 +136,14 @@ fun isTight(): Boolean {
     return c.screenWidthDp / (c.fontScale * LocalAppearance.current.size.scale) < 350f
 }
 
+/** Width of [text] on one line, for deciding what fits beside it. */
+@Composable
+fun textWidth(text: String, style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer(1)
+    val density = LocalDensity.current
+    return remember(text, style, density) { with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1, density = density).size.width.toDp() } }
+}
+
 /** Keeps the phone's text scale from growing past [max] where the space is fixed, such as on a card face. */
 @Composable
 fun CapTextScale(max: Float, content: @Composable () -> Unit) {
@@ -164,7 +173,8 @@ fun Panel(
 
 @Composable
 fun PrimaryButton(
-    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, content: @Composable RowScope.() -> Unit,
+    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding, content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val cs = MaterialTheme.colorScheme
@@ -174,7 +184,7 @@ fun PrimaryButton(
             containerColor = if (danger) cs.error else cs.primary, contentColor = if (danger) cs.onError else cs.onPrimary,
             disabledContainerColor = LocalVaultExtras.current.fill, disabledContentColor = cs.onSurfaceVariant,
         ),
-        elevation = null, interactionSource = source, content = content,
+        elevation = null, contentPadding = contentPadding, interactionSource = source, content = content,
     )
 }
 
@@ -350,6 +360,8 @@ fun VaultDialog(
     onDismiss: () -> Unit,
     title: String,
     icon: ImageVector? = null,
+    /** Picture across the top, edge to edge; left out when the screen is too short for it. */
+    hero: (@Composable () -> Unit)? = null,
     buttons: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -384,16 +396,20 @@ fun VaultDialog(
                     .graphicsLayer { alpha = p; val s = 0.95f + 0.05f * p; scaleX = s; scaleY = s },
                 shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
+                val short = LocalConfiguration.current.screenHeightDp < 480
+                Column { if (hero != null && !short) hero()
                 Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         icon?.let { Icon(it, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Text(title, style = MaterialTheme.typography.titleLarge)
+                        if (hero == null) Text(title, style = MaterialTheme.typography.titleLarge)
+                        else Swap(title, align = Alignment.CenterStart) { Text(it, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge) } // its title follows what is happening
                     }
                     val scroll: ScrollState = rememberScrollState()
                     Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(top = 10.dp, bottom = 14.dp)) {
                         CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium, LocalOnDialog provides true) { content() }
                     }
                     if (buttons != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically, buttons)
+                }
                 }
             }
         }
