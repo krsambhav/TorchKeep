@@ -242,8 +242,11 @@ fun CardTile(
         val lightBank = design != null && CardDesign.luminance(design.c1) > 0.3
         val lightNetwork = design != null && CardDesign.luminance(if (stackReveal < 0.5f) design.c1 else design.c2) > 0.25
         CapTextScale(1.1f) { Column(inset) {
-            Row(Modifier.heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
-                val bankLogo = remember(card.bank) { BankBrands.forName(card.bank)?.logo }
+            Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                // An Amex card already shows the Amex mark bottom-right, so it doesn't repeat it here
+                val bankLogo = remember(card.bank, card.network) {
+                    BankBrands.forName(card.bank)?.takeUnless { it.name == "American Express" && card.network == Network.AMEX }?.logo
+                }
                 if (animateMarks || bankLogo != null) {
                     BankMark(bankLogo, lightBank, animateMarks)
                 }
@@ -255,7 +258,7 @@ fun CardTile(
                         Text(card.name, color = fg.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (stackReveal < 1f) Spacer(Modifier.width(84.dp * (1f - stackReveal)))
+                if (stackReveal < 1f) Spacer(Modifier.width(64.dp * (1f - stackReveal)))
             }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -280,7 +283,7 @@ fun CardTile(
             )
             Spacer(Modifier.height(4.dp))
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(end = if (card.network == Network.UNKNOWN) 0.dp else 86.dp),
+                Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(end = if (card.network == Network.UNKNOWN) 0.dp else 66.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(

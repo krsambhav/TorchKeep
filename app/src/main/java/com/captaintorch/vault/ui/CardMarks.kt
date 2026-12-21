@@ -28,7 +28,7 @@ import com.captaintorch.vault.data.Network
 
 @Composable
 internal fun NetworkMark(network: Network, light: Boolean, animate: Boolean, compact: Boolean = false) {
-    val frame = if (compact) Modifier.padding(4.dp).size(31.dp, 18.dp) else Modifier.size(78.dp, 36.dp)
+    val frame = if (compact) Modifier.padding(4.dp).size(31.dp, 18.dp) else Modifier.size(58.dp, 27.dp)
     Box(frame, contentAlignment = Alignment.CenterEnd) {
         RevealMark(network, animate) { n ->
             val id = when (n) {
@@ -64,7 +64,7 @@ private fun bankFilter(id: Int, light: Boolean): ColorFilter? = when (id) {
 internal fun BankMark(logo: Int?, light: Boolean, animate: Boolean) {
     RevealMark(logo, animate) { id ->
         if (id != null) Image(
-            painterResource(id), null, Modifier.padding(end = 10.dp).size(40.dp, 34.dp),
+            painterResource(id), null, Modifier.padding(end = 9.dp).size(30.dp, 26.dp),
             colorFilter = bankFilter(id, light),
         )
     }
