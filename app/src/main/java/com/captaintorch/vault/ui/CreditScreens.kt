@@ -55,8 +55,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import java.time.LocalDate
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -64,7 +63,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontStyle
+import com.captaintorch.vault.data.CardDesign
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Nfc
@@ -136,7 +135,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import com.captaintorch.vault.data.BankBrands
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -205,6 +204,8 @@ fun CardTile(
     revealNumber: Boolean = false,
     modifier: Modifier = Modifier,
     height: Dp? = null,
+    animateMarks: Boolean = false,
+    stackReveal: Float = 1f,
     /** Shine sweep progress 0..1 (read at draw time); anything else = no shine. */
     sheen: (() -> Float)? = null,
 ) {
@@ -237,24 +238,40 @@ fun CardTile(
     ) {
         CardDecor(Modifier.fillMaxSize(), accent = design?.accent?.let { Color(it) }, light = fg != Color.White)
         val number = if (revealNumber) Fmt.cardNumber(card.number) else "••••  ${card.last4}"
-        CapTextScale(1.1f) { Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
+        val inset = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)
+        val lightBank = design != null && CardDesign.luminance(design.c1) > 0.3
+        val lightNetwork = design != null && CardDesign.luminance(if (stackReveal < 0.5f) design.c1 else design.c2) > 0.25
+        CapTextScale(1.1f) { Column(inset) {
+            Row(Modifier.heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
+                val bankLogo = remember(card.bank) { BankBrands.forName(card.bank)?.logo }
+                if (animateMarks || bankLogo != null) {
+                    BankMark(bankLogo, lightBank, animateMarks)
+                }
                 Column(Modifier.weight(1f)) {
                     if (card.bank.isNotBlank()) {
-                        Text(card.bank, color = fg, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(card.bank, color = fg, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (card.name.isNotBlank()) {
                         Text(card.name, color = fg.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                NetworkMark(card.network, color = fg)
+                if (stackReveal < 1f) Spacer(Modifier.width(84.dp * (1f - stackReveal)))
             }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChipGlyph()
                 Spacer(Modifier.width(10.dp))
                 ContactlessGlyph(fg)
+                Spacer(Modifier.weight(1f))
+                card.expiryText?.let {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            if (card.isExpired) "EXPIRED" else "VALID THRU",
+                            color = if (card.isExpired) (if (fg == Color.White) Color(0xFFFFB4A8) else Color(0xFFB3261E)) else fg.copy(alpha = 0.7f), fontSize = 9.sp, lineHeight = 11.sp,
+                        )
+                        Text(it, color = fg, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
             Text(
@@ -262,23 +279,27 @@ fun CardTile(
                 fontSize = 17.sp, letterSpacing = 1.4.sp, maxLines = 1,
             )
             Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(end = if (card.network == Network.UNKNOWN) 0.dp else 86.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 Text(
                     card.holder.uppercase().ifBlank { " " }, color = fg.copy(alpha = 0.92f),
-                    letterSpacing = 1.sp, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    letterSpacing = 1.sp, style = MaterialTheme.typography.bodyMedium, lineHeight = 17.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(12.dp))
-                card.expiryText?.let {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            if (card.isExpired) "EXPIRED" else "VALID THRU",
-                            color = if (card.isExpired) (if (fg == Color.White) Color(0xFFFFB4A8) else Color(0xFFB3261E)) else fg.copy(alpha = 0.7f), fontSize = 9.sp,
-                        )
-                        Text(it, color = fg, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                    }
-                }
             }
         } }
+        // A collapsed wallet card exposes only its header. Follow the existing expansion spring.
+        if (animateMarks || card.network != Network.UNKNOWN) {
+            // Fade while crossing the expiry and number, keeping static cards layer-free.
+            val placement = if (stackReveal == 1f) inset else inset.graphicsLayer {
+                alpha = ((kotlin.math.abs(stackReveal - 0.5f) - 0.30f) * 5f).coerceIn(0f, 1f)
+            }
+            Box(placement, contentAlignment = BiasAlignment(1f, 2f * stackReveal - 1f)) {
+                NetworkMark(card.network, lightNetwork, animateMarks)
+            }
+        }
     }
 }
 
@@ -337,25 +358,6 @@ private fun ContactlessGlyph(color: Color = Color.White) {
                 style = Stroke(w, cap = StrokeCap.Round),
             )
         }
-    }
-}
-
-@Composable
-fun NetworkMark(n: Network, modifier: Modifier = Modifier, color: Color = Color.White) {
-    when (n) {
-        Network.MASTERCARD -> Canvas(modifier.width(40.dp).height(25.dp)) {
-            val rad = size.height / 2
-            drawCircle(Color(0xFFEB001B), rad, Offset(rad, rad))
-            drawCircle(Color(0xFFF79E1B).copy(alpha = 0.9f), rad, Offset(size.width - rad, rad))
-        }
-        Network.VISA -> Text("VISA", color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 22.sp, letterSpacing = 1.sp, modifier = modifier)
-        Network.RUPAY -> Text("RuPay", color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 18.sp, modifier = modifier)
-        Network.AMEX -> Text(
-            "AMEX", color = color, fontFamily = FontFamily.Default, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp,
-            modifier = modifier.border(1.5.dp, color, RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-        Network.UNKNOWN -> Unit
-        else -> Text(n.label, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = modifier)
     }
 }
 
@@ -682,7 +684,7 @@ fun CreditListContent(
                         ) {
                             Column(Modifier.width(tileWidth)) {
                                 CardTile(
-                                    c, height = tileHeight,
+                                    c, height = tileHeight, stackReveal = spread.coerceIn(0f, 1f),
                                     modifier = Modifier.pressable {
                                         if (reorder.draggingId != null) return@pressable
                                         if (opened || c.id == lastId) onOpen(c.id) else expandedId = c.id
@@ -1003,7 +1005,8 @@ private fun CompactCardRow(card: CreditCard, onClick: () -> Unit, onTogglePin: (
                 ),
                 contentAlignment = Alignment.BottomEnd,
             ) {
-                MiniMark(card.network, if (CardDesigns.forCard(card.bank, card.name)?.isLight == true) Color(0xFF1C1D21) else Color.White, Modifier.padding(5.dp))
+                val light = CardDesigns.forCard(card.bank, card.name)?.let { CardDesign.luminance(it.c2) > 0.25 } ?: false
+                NetworkMark(card.network, light, animate = false, compact = true)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -1031,23 +1034,6 @@ private fun CompactCardRow(card: CreditCard, onClick: () -> Unit, onTogglePin: (
             }
         }
         QuickCopyRow(card, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp), onTogglePin = onTogglePin)
-    }
-}
-
-/** Network mark for the thumbnail in the compact list. */
-@Composable
-private fun MiniMark(n: Network, color: Color, modifier: Modifier = Modifier) {
-    when (n) {
-        Network.UNKNOWN -> Unit
-        Network.MASTERCARD -> Canvas(modifier.width(17.dp).height(11.dp)) {
-            val r = size.height / 2
-            drawCircle(Color(0xFFEB001B), r, Offset(r, r))
-            drawCircle(Color(0xFFF79E1B).copy(alpha = 0.9f), r, Offset(size.width - r, r))
-        }
-        else -> Text(
-            if (n == Network.AMEX) "AMEX" else n.label, color = color, fontSize = 8.sp, lineHeight = 10.sp, maxLines = 1,
-            fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, modifier = modifier,
-        )
     }
 }
 
@@ -1431,7 +1417,7 @@ fun CreditEditScreen(
                     expMonth = expMonth?.takeIf { expiryOk && expiry.length == 4 }, expYear = expYear?.takeIf { expiryOk && expiry.length == 4 },
                     networkChoice = network,
                 ),
-                revealNumber = true,
+                revealNumber = true, animateMarks = true,
             )
 
             // Fill from the card itself
@@ -1547,7 +1533,7 @@ fun CreditEditScreen(
                 holder, { holder = it }, label = { Text("Name on card") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             )
-            val bankHits = remember(bank) { CardCatalog.banks(bank).map { Suggestion(it) } }
+            val bankHits = remember(bank) { BankBrands.banks(bank).map { Suggestion(it) } }
             SuggestField(
                 value = bank, onValueChange = { bank = it },
                 label = "Bank", placeholder = "Pick or type, e.g. HDFC Bank",

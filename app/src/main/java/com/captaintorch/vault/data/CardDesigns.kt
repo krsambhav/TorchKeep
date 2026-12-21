@@ -331,7 +331,13 @@ object CardDesigns {
 
     /** Null when the bank isn't known: the tile then falls back to network colours. */
     fun forCard(bankName: String, cardName: String): CardDesign? {
-        val issuer = CardCatalog.issuerFor(bankName) ?: return null
+        val identity = BankBrands.forName(bankName)
+        // Additional banks use a precomputed logo colour, with a dark base for legibility.
+        identity?.color?.let { color ->
+            val strength = if (CardDesign.luminance(color) > 0.26) 0.49 else 0.72
+            return CardDesign(mix(0xFF101622, color, strength * 0.46), mix(0xFF151B29, color, strength * 0.88), mix(0xFF202636, color, strength))
+        }
+        val issuer = CardCatalog.issuerFor(identity?.name ?: bankName) ?: return null
         val name = cardName.trim()
         if (name.isNotEmpty()) exact["${issuer.name.lowercase()}|${name.lowercase()}"]?.let { return it }
         val brand = bank[issuer.name.lowercase()] ?: return null
