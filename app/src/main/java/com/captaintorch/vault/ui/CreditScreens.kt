@@ -48,6 +48,8 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import java.time.LocalDate
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Nfc
+import androidx.compose.material.icons.rounded.ShoppingCartCheckout
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.DropdownMenuItem
@@ -519,7 +522,6 @@ fun CreditListContent(
                 add("view-toggle")
                 if (pinned.isNotEmpty()) { add("h-pinned"); pinned.forEach { add("p-${it.id}") } }
                 if (grouped) {
-                    add("group-toggle")
                     rest.groupBy(::bankOf).toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (b, list) ->
                         add("h-$b"); if (b !in collapsed) list.forEach { add(it.id) }
                     }
@@ -567,17 +569,33 @@ fun CreditListContent(
                 }
                 item(key = "view-toggle") {
                     var bankMenu by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth().padding(top = if (stack) 10.dp else 2.dp, bottom = if (stack) 8.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (banks.size < 2) Text(
-                            "${shown.size} card${if (shown.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f), maxLines = 1,
-                        )
-                        if (banks.size >= 2) Box(Modifier.weight(1f)) {
-                            ToolbarDropdownButton(
-                                Icons.Rounded.FilterList, (bankFilter ?: "All banks") + if (isTight()) "" else " · ${shown.size}", highlighted = bankFilter != null,
+                    val groupNames = if (grouped) rest.map(::bankOf).distinct() else emptyList()
+                    // One row: sort, bank filter and collapse all as icons on the left, views on the right.
+                    // The menus spell out the choices when opened.
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = if (stack) 6.dp else 0.dp, bottom = if (stack) 6.dp else 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Box {
+                            ToolbarIconButton(Icons.AutoMirrored.Rounded.Sort, "Sort: ${sort.label}") { sortMenu = true }
+                            VaultMenu(sortMenu, { sortMenu = false }) {
+                                MenuHeader("Sort by")
+                                CardSort.entries.forEach { o ->
+                                    DropdownMenuItem(
+                                        text = { Text(o.label) },
+                                        trailingIcon = { if (o == sort) Icon(Icons.Rounded.Check, null) },
+                                        onClick = { sort = o; UiPrefs.setCardSort(ctx, o); sortMenu = false },
+                                    )
+                                }
+                            }
+                        }
+                        if (banks.size >= 2) Box {
+                            ToolbarIconButton(
+                                Icons.Rounded.FilterList, "Filter: ${bankFilter ?: "All banks"}", highlighted = bankFilter != null,
                             ) { bankMenu = true }
                             VaultMenu(bankMenu, { bankMenu = false }) {
+                                MenuHeader("Show cards from")
                                 DropdownMenuItem(
                                     text = { Text("All banks (${cards.size})") },
                                     trailingIcon = { if (bankFilter == null) Icon(Icons.Rounded.Check, null) },
@@ -592,20 +610,13 @@ fun CreditListContent(
                                 }
                             }
                         }
-                        Box {
-                            ToolbarDropdownButton(Icons.AutoMirrored.Rounded.Sort, if (isTight()) "" else sort.short, says = "Sort by ${sort.short}") { sortMenu = true }
-                            VaultMenu(sortMenu, { sortMenu = false }) {
-                                CardSort.entries.forEach { o ->
-                                    DropdownMenuItem(
-                                        text = { Text(o.label) },
-                                        trailingIcon = { if (o == sort) Icon(Icons.Rounded.Check, null) },
-                                        onClick = { sort = o; UiPrefs.setCardSort(ctx, o); sortMenu = false },
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Segmented(VIEWS, view, ::setView, Modifier.width(126.dp))
+                        if (groupNames.size >= 2) CollapseAllButton(
+                            allCollapsed = groupNames.all { it in collapsed },
+                            onCollapseAll = { collapsed = groupNames },
+                            onExpandAll = { collapsed = emptyList() },
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Segmented(VIEWS, view, ::setView, Modifier.width(120.dp), height = TOOLBAR_H)
                     }
                 }
 
@@ -705,15 +716,6 @@ fun CreditListContent(
                     cardItems(pinned, "p-")
                 }
                 if (grouped) {
-                    val groupNames = rest.map(::bankOf).distinct()
-                    item(key = "group-toggle") {
-                        CollapseAllRow(
-                            allCollapsed = groupNames.all { it in collapsed },
-                            onCollapseAll = { collapsed = groupNames },
-                            onExpandAll = { collapsed = emptyList() },
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
                     rest.groupBy(::bankOf).toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (b, list) ->
                         val isCollapsed = b in collapsed
                         item(key = "h-$b") {
@@ -773,49 +775,48 @@ internal fun rememberFabExpanded(state: LazyListState): Boolean {
     return expanded
 }
 
-/** Compact toolbar button: icon + short label + caret, used for the bank filter and sort menus. */
+/** Icon-only toolbar button (sort, filter, collapse all). Tinted when [highlighted], e.g. a filter is on. */
 @Composable
-internal fun ToolbarDropdownButton(
-    icon: ImageVector, label: String, highlighted: Boolean = false, modifier: Modifier = Modifier, says: String? = null, onClick: () -> Unit,
+internal fun ToolbarIconButton(
+    icon: ImageVector, says: String, highlighted: Boolean = false, modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val bg = shade(if (highlighted) cs.primaryContainer else cs.primaryContainer.copy(alpha = 0f))
-    Row(
-        modifier.pressScale(source).height(40.dp).clip(RoundedCornerShape(12.dp)).background(bg)
-            .clickable(source, ripple(), onClick = onClick).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        modifier.pressScale(source).size(width = 40.dp, height = TOOLBAR_H).clip(RoundedCornerShape(12.dp)).background(bg)
+            .clickable(source, ripple(), onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, says, Modifier.size(17.dp), tint = cs.onSurfaceVariant)
-        if (label.isNotEmpty()) Spacer(Modifier.width(6.dp))
-        if (label.isNotEmpty()) Text(
-            label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = cs.onSurface, modifier = Modifier.weight(1f, fill = false),
-        )
-        Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+        Icon(icon, says, iconModifier.size(20.dp), tint = if (highlighted) cs.onPrimaryContainer else cs.onSurfaceVariant)
     }
+}
+
+/** Small title at the top of a toolbar menu, so the icon's meaning is spelled out once it opens. */
+@Composable
+internal fun MenuHeader(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp),
+    )
+}
+
+/** Height of the list toolbar rows (sort, views, filter, collapse all). */
+internal val TOOLBAR_H = 34.dp
+
+/** Collapse all / expand all for grouped sections (banks, gift card brands), as a toolbar icon. */
+@Composable
+internal fun CollapseAllButton(allCollapsed: Boolean, onCollapseAll: () -> Unit, onExpandAll: () -> Unit, modifier: Modifier = Modifier) {
+    ToolbarIconButton(
+        if (allCollapsed) Icons.Rounded.UnfoldMore else Icons.Rounded.UnfoldLess,
+        if (allCollapsed) "Expand all" else "Collapse all",
+        modifier = modifier,
+        onClick = if (allCollapsed) onExpandAll else onCollapseAll,
+    )
 }
 
 /** Group header; tappable with a chevron when [onToggle] is given. */
-/** "Collapse all" / "Expand all" above grouped sections (banks, gift card brands). */
-@Composable
-internal fun CollapseAllRow(allCollapsed: Boolean, onCollapseAll: () -> Unit, onExpandAll: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(
-            onClick = if (allCollapsed) onExpandAll else onCollapseAll,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            modifier = Modifier.heightIn(min = 32.dp),
-        ) {
-            Icon(
-                Icons.Rounded.ExpandMore, null,
-                Modifier.size(18.dp).graphicsLayer { rotationZ = if (allCollapsed) 0f else 180f },
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(if (allCollapsed) "Expand all" else "Collapse all", style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
 @Composable
 internal fun SectionHeader(title: String, count: Int, modifier: Modifier = Modifier, collapsed: Boolean = false, onToggle: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
@@ -920,7 +921,7 @@ private fun QuickCopyRow(card: CreditCard, modifier: Modifier = Modifier, onTogg
         CopyButton("Expiry", enabled = exp != null) { exp?.let { SecureClipboard.copy(ctx, it, "Expiry") } }
         CopyButton("CVV", enabled = card.cvv.isNotEmpty()) { SecureClipboard.copy(ctx, card.cvv, "CVV") }
         // Pay: copy buttons in a private notification, so the app needn't be reopened per field.
-        CopyButton("Pay", icon = Icons.Outlined.Contactless) {
+        CopyButton("Pay", icon = Icons.Rounded.ShoppingCartCheckout) {
             if (PaySession.hasPermission(ctx)) startPay() else notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         onTogglePin?.let { PinButton(card.pinned, it) }
@@ -943,13 +944,41 @@ internal fun CopyButton(label: String, modifier: Modifier = Modifier, enabled: B
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // With no room for the icon, the label itself shows that it was copied
-        val tight = isTight()
-        if (!tight) {
-            Swap(done) { d -> Icon(if (d) Icons.Rounded.Check else icon, null, Modifier.size(15.dp), tint = if (d) cs.primary else tint) }
-            Spacer(Modifier.width(5.dp))
+        // The label turns the accent colour too, so a copy shows even when the icon had to go
+        FitIconLabel(
+            icon = { Swap(done) { d -> Icon(if (d) Icons.Rounded.Check else icon, null, Modifier.size(15.dp), tint = if (d) cs.primary else tint) } },
+            label = { Text(label, color = shade(if (done) cs.primary else tint), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) },
+        )
+    }
+}
+
+/**
+ * Icon + label that always stays inside the width it's given: both when they fit, else the label alone,
+ * shrunk down to [minScale] if it still doesn't fit. Never cut off mid-word.
+ */
+@Composable
+internal fun FitIconLabel(icon: @Composable () -> Unit, label: @Composable () -> Unit, gap: Dp = 5.dp, minScale: Float = 0.72f) {
+    Layout({ icon(); label() }) { ms, c ->
+        val iconP = ms[0].measure(Constraints())
+        val textP = ms[1].measure(Constraints())
+        val g = gap.roundToPx()
+        val full = iconP.width + g + textP.width
+        val maxW = if (c.hasBoundedWidth) c.maxWidth else full
+        // Keep the icon while the label needs at most a slight shrink beside it
+        val withIcon = full <= maxW || (maxW - iconP.width - g) >= textP.width * 0.9f
+        val textRoom = if (withIcon) maxW - iconP.width - g else maxW
+        val scale = if (textP.width <= textRoom) 1f else (textRoom.toFloat() / textP.width).coerceAtLeast(minScale)
+        val textW = minOf((textP.width * scale).roundToInt(), textRoom.coerceAtLeast(0))
+        val w = (if (withIcon) iconP.width + g else 0) + textW
+        val h = maxOf(if (withIcon) iconP.height else 0, textP.height).coerceAtLeast(c.minHeight)
+        layout(w.coerceAtMost(maxW), h) {
+            var x = 0
+            if (withIcon) { iconP.placeRelative(0, (h - iconP.height) / 2); x = iconP.width + g }
+            // Scaled about its centre, so shift it to sit centred in the room it was given
+            textP.placeRelativeWithLayer(x + (textW - textP.width) / 2, (h - textP.height) / 2) {
+                scaleX = scale; scaleY = scale
+            }
         }
-        Text(label, color = shade(if (tight && done) cs.primary else tint), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
     }
 }
 

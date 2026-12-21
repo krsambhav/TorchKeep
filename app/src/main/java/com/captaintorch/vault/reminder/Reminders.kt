@@ -254,7 +254,20 @@ class ReminderReceiver : BroadcastReceiver() {
 
 /** Alarms are cleared on reboot, time change, app update or "Alarms & reminders" being allowed; set the next one again. */
 class RescheduleReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Reminders.schedule(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        // Exported for system broadcasts only: ignore anything else another app might send
+        if (intent.action in SYSTEM_ACTIONS) Reminders.schedule(context)
+    }
+
+    private companion object {
+        val SYSTEM_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+        )
+    }
 }
 
 /** Defaults for gift card expiry reminders (not secret: just days and a time). */

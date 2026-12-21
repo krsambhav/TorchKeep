@@ -44,27 +44,32 @@ object GiftPicker {
     }
 }
 
-/** A gift card brand: its colour for the tile, and where to redeem it online when that is known. */
-data class GiftBrand(val name: String, val color: Long, val redeemUrl: String? = null)
+/**
+ * A gift card brand: its main colour and an optional second (accent) colour for the tile, and where to
+ * redeem it online when that is known. Colours follow the brand logos on gift card stores (Gyftr) or the brand's own site.
+ */
+data class GiftBrand(val name: String, val color: Long, val redeemUrl: String? = null, val accent: Long? = null)
 
 object GiftBrands {
     val all: List<GiftBrand> = listOf(
-        GiftBrand("Amazon", 0xFF232F3E, "https://www.amazon.in/gc/redeem"),
-        GiftBrand("Flipkart", 0xFF2874F0, "https://www.flipkart.com/account/giftcard"),
-        GiftBrand("Myntra", 0xFFFF3F6C), GiftBrand("Ajio", 0xFF2C4152),
+        GiftBrand("Amazon", 0xFF232F3E, "https://www.amazon.in/gc/redeem", accent = 0xFFFF9900),
+        GiftBrand("Flipkart", 0xFF2874F0, "https://www.flipkart.com/rv/wallet/egv/add", accent = 0xFFF7E83A),
+        GiftBrand("Myntra", 0xFFF41BB2, accent = 0xFFF57D41), GiftBrand("Ajio", 0xFF2F4355),
         GiftBrand("Swiggy", 0xFFFC8019), GiftBrand("Zomato", 0xFFE23744),
-        GiftBrand("Blinkit", 0xFFF8CB46), GiftBrand("Zepto", 0xFF5A1E87), GiftBrand("BigBasket", 0xFF84C225),
-        GiftBrand("Croma", 0xFF12A88A), GiftBrand("Reliance Digital", 0xFFE42529),
-        GiftBrand("Tanishq", 0xFF832729), GiftBrand("CaratLane", 0xFF7B5CD6), GiftBrand("Titan", 0xFF2B2B2B),
-        GiftBrand("Kalyan Jewellers", 0xFF8B1E3F), GiftBrand("Malabar Gold", 0xFF9C7A2B), GiftBrand("Joyalukkas", 0xFFB0122E),
-        GiftBrand("Nykaa", 0xFFFC2779), GiftBrand("Lenskart", 0xFF000042), GiftBrand("Decathlon", 0xFF0082C3),
-        GiftBrand("IKEA", 0xFF0058A3), GiftBrand("Pantaloons", 0xFF1F3B73), GiftBrand("Shoppers Stop", 0xFF222222),
-        GiftBrand("Westside", 0xFF3A3A3A), GiftBrand("Tata CLiQ", 0xFF1A1A1A), GiftBrand("Tata Neu", 0xFF6D2077),
-        GiftBrand("MakeMyTrip", 0xFFD7263D), GiftBrand("Yatra", 0xFFE5322D), GiftBrand("Cleartrip", 0xFFF77728),
-        GiftBrand("Uber", 0xFF000000), GiftBrand("BookMyShow", 0xFFF84464), GiftBrand("PVR INOX", 0xFF1B1B3A),
-        GiftBrand("Starbucks", 0xFF00704A), GiftBrand("Domino's", 0xFF006491), GiftBrand("McDonald's", 0xFFDA291C),
-        GiftBrand("Google Play", 0xFF01875F, "https://play.google.com/redeem"), GiftBrand("Apple", 0xFF1D1D1F),
-        GiftBrand("Pluxee", 0xFF221C46),
+        GiftBrand("Blinkit", 0xFFF8CB46, accent = 0xFF0C831F), GiftBrand("Zepto", 0xFF950EDB),
+        GiftBrand("BigBasket", 0xFFA7D039, accent = 0xFFEC2225),
+        GiftBrand("Croma", 0xFF111111, accent = 0xFF12A88A), GiftBrand("Reliance Digital", 0xFFDC1017),
+        GiftBrand("Tanishq", 0xFF832729, accent = 0xFFC8A866), GiftBrand("CaratLane", 0xFF953392), GiftBrand("Titan", 0xFF2B2B29),
+        GiftBrand("Kalyan Jewellers", 0xFFE30613, accent = 0xFFFFD406), GiftBrand("Malabar Gold", 0xFF9A0056), GiftBrand("Joyalukkas", 0xFFA61C3C, accent = 0xFFCA9D68),
+        GiftBrand("Nykaa", 0xFFED327A), GiftBrand("Lenskart", 0xFF000042), GiftBrand("Decathlon", 0xFF3643BA),
+        GiftBrand("IKEA", 0xFF0058A3, accent = 0xFFFFE600), GiftBrand("Pantaloons", 0xFF0DB3B4), GiftBrand("Shoppers Stop", 0xFF111111),
+        GiftBrand("Westside", 0xFF1A1A1A), GiftBrand("Tata CLiQ", 0xFF221F20, accent = 0xFF3D72EF), GiftBrand("Tata Neu", 0xFFAC09E1, accent = 0xFFFF7A1C),
+        GiftBrand("MakeMyTrip", 0xFFCD3927), GiftBrand("Yatra", 0xFFE5322D), GiftBrand("Cleartrip", 0xFFF05325),
+        GiftBrand("Uber", 0xFF000000), GiftBrand("BookMyShow", 0xFFF84464), GiftBrand("PVR INOX", 0xFFFFCB08),
+        GiftBrand("Starbucks", 0xFF00704A), GiftBrand("Domino's", 0xFF007BB2, accent = 0xFFE4223F),
+        GiftBrand("McDonald's", 0xFFDA291C, accent = 0xFFFFC72C),
+        GiftBrand("Google Play", 0xFF01875F, "https://play.google.com/redeem", accent = 0xFFFBBC04), GiftBrand("Apple", 0xFF1D1D1F),
+        GiftBrand("Pluxee", 0xFF231545, accent = 0xFF00EB5E),
     )
 
     /** Muted colours for brands not in the list, picked by name so a brand always gets the same one. */
@@ -78,6 +83,9 @@ object GiftBrands {
 
     fun color(name: String): Long =
         find(name)?.color ?: fallback[Math.floorMod(norm(name).hashCode(), fallback.size)]
+
+    /** The brand's second colour, or null when it has just one. */
+    fun accent(name: String): Long? = find(name)?.accent
 
     /** One or two letters for the tile: "Amazon" → "A", "Tata CLiQ" → "TC". */
     fun initials(name: String): String {

@@ -88,6 +88,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -127,8 +129,11 @@ import java.time.temporal.ChronoUnit
 fun BrandTile(brand: String, size: Dp = 40.dp, dim: Boolean = false) {
     val bg = Color(GiftBrands.color(brand))
     val fg = if (bg.luminance() > 0.55f) Color(0xFF1B2433) else Color.White
+    // A quarter circle in the brand's second colour (or a soft tint of the main one) in the bottom corner
+    val accent = GiftBrands.accent(brand)?.let { Color(it) } ?: (if (bg.luminance() > 0.55f) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f))
     Box(
-        Modifier.size(size).alpha(if (dim) 0.45f else 1f).clip(RoundedCornerShape(size * 0.28f)).background(bg),
+        Modifier.size(size).alpha(if (dim) 0.45f else 1f).clip(RoundedCornerShape(size * 0.28f)).background(bg)
+            .drawBehind { drawCircle(accent, radius = this.size.width * 0.42f, center = Offset(this.size.width, this.size.height)) },
         contentAlignment = Alignment.Center,
     ) {
         Text(GiftBrands.initials(brand), color = fg, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.38f).sp, maxLines = 1)
@@ -262,6 +267,7 @@ fun GiftListContent(
             rest.groupBy { it.brand.ifBlank { "Gift card" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (b, l) -> add(b to l) }
         } else if (rest.isNotEmpty()) add((if (pinnedCards.isEmpty()) "" else "Others") to rest)
     }
+    val brandNames = if (sort == GiftSort.BRAND) groups.map { it.first }.filter { it != PINNED && it.isNotEmpty() } else emptyList()
 
     val listState = rememberLazyListState()
     val entrance = rememberListEntrance(start = active)
@@ -315,10 +321,14 @@ fun GiftListContent(
                     shape = RoundedCornerShape(14.dp),
                 )
                 Segmented(GiftFilter.entries.map { Segment(it, it.label) }, filter, { filter = it }, Modifier.fillMaxWidth().padding(top = 10.dp))
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        ToolbarDropdownButton(Icons.AutoMirrored.Rounded.Sort, sort.short, says = "Sort by ${sort.short}") { sortMenu = true }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Box {
+                        ToolbarIconButton(Icons.AutoMirrored.Rounded.Sort, "Sort: ${sort.label}") { sortMenu = true }
                         VaultMenu(sortMenu, { sortMenu = false }) {
+                            MenuHeader("Sort by")
                             GiftSort.entries.forEach { o ->
                                 DropdownMenuItem(
                                     text = { Text(o.label, fontWeight = if (o == sort) FontWeight.SemiBold else null) },
@@ -327,9 +337,15 @@ fun GiftListContent(
                             }
                         }
                     }
+                    if (brandNames.size >= 2) CollapseAllButton(
+                        allCollapsed = brandNames.all { it in collapsed },
+                        onCollapseAll = { collapsed = brandNames },
+                        onExpandAll = { collapsed = emptyList() },
+                    )
+                    Spacer(Modifier.weight(1f))
                     Segmented(
                         listOf(Segment(false, "Card view", Icons.Rounded.ViewAgenda), Segment(true, "Compact view", Icons.Rounded.ViewHeadline)),
-                        compact, { compact = it; GiftUi.setCompact(ctx, it) }, Modifier.width(104.dp),
+                        compact, { compact = it; GiftUi.setCompact(ctx, it) }, Modifier.width(96.dp), height = TOOLBAR_H,
                     )
                 }
             }
@@ -352,15 +368,6 @@ fun GiftListContent(
                         )
                     }
                 }
-            }
-            val brandNames = if (sort == GiftSort.BRAND) groups.map { it.first }.filter { it != PINNED && it.isNotEmpty() } else emptyList()
-            if (brandNames.size >= 2) item(key = "group-toggle") {
-                CollapseAllRow(
-                    allCollapsed = brandNames.all { it in collapsed },
-                    onCollapseAll = { collapsed = brandNames },
-                    onExpandAll = { collapsed = emptyList() },
-                    modifier = Modifier.animateItem(),
-                )
             }
             groups.forEach { (title, list) ->
                 val isBrand = sort == GiftSort.BRAND && title != PINNED
