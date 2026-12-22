@@ -131,6 +131,107 @@ class GiftCardParserTest {
         assertEquals("Flipkart", r.brand)
     }
 
+    private val a = "AAAA1111BBBB2222"
+    private val b = "CCCC3333DDDD4444"
+    private val c = "EEEE5555FFFF6666"
+
+    /** Checks the cards found, in order, and the PIN each one got. */
+    private fun assertPins(text: String, vararg expected: Pair<String, String?>) =
+        assertEquals(expected.toList(), GiftCardParser.parse(text).cards.map { it.cardNumber to it.pin })
+
+    @Test fun pinBelowEachCard() {
+        assertPins("Card: $a\nPIN: 111111\nCard: $b\nPIN: 222222", a to "111111", b to "222222")
+        assertPins(
+            "Card: $a\nPIN: 111111\nCard: $b\nPIN: 222222\nCard: $c\nPIN: 333333",
+            a to "111111", b to "222222", c to "333333",
+        )
+    }
+
+    @Test fun labelledPinBeatsBareNumberOnCardLine() {
+        assertPins("Order 654321 voucher $a\nPIN: 111111", a to "111111")
+        assertPins("Order 654321 vouchers $a and $b\nPIN: 111111", a to "111111", b to "111111")
+    }
+
+    @Test fun tableRowPinBeatsLabelledNumberNearby() {
+        assertPins("$a 111111 Rs. 500\n$b 222222 Rs. 500\nUse code 999999", a to "111111", b to "222222")
+    }
+
+    @Test fun pinAboveEachCard() {
+        assertPins("PIN: 111111\nCard: $a", a to "111111")
+        assertPins(
+            "PIN: 111111\nCard: $a\nPIN: 222222\nCard: $b\nPIN: 333333\nCard: $c",
+            a to "111111", b to "222222", c to "333333",
+        )
+        assertPins("PIN: 111111\nCard: $a\n\nPIN: 222222\nCard: $b", a to "111111", b to "222222")
+    }
+
+    @Test fun cardWithoutPinStaysWithout() {
+        assertPins("Card: $a\nPIN: 111111\nCard: $b\nCard: $c\nPIN: 333333", a to "111111", b to null, c to "333333")
+        assertPins("PIN: 111111\nCard: $a\nCard: $b\nPIN: 333333\nCard: $c", a to "111111", b to null, c to "333333")
+        assertPins("Card: $a\nPIN: 111111\n\nCard: $b\n\nCard: $c\nPIN: 333333", a to "111111", b to null, c to "333333")
+    }
+
+    @Test fun blankLinesSeparateCards() {
+        assertPins("Card: $a\nPIN: 111111\n\nCard: $b\nPIN: 222222", a to "111111", b to "222222")
+        assertPins("Card: $a\n\nPIN: 111111\n\nCard: $b\n\nPIN: 222222", a to "111111", b to "222222")
+        assertPins("Your code 999999\nCard: $a\nPIN: 111111\n\nCard: $b", a to "111111", b to null)
+    }
+
+    @Test fun ambiguousPinsAreLeftOut() {
+        assertPins("PIN: 111111\nCard: $a\nPIN: 222222\nCard: $b\nPIN: 333333", a to null, b to null)
+    }
+
+    @Test fun headerRowDoesNotReadAnotherCardsLine() {
+        assertPins("Card: $a\nPIN\nCard: $b 222222", a to null, b to "222222")
+    }
+
+    @Test fun numbersInFootersAndHeadersAreNotPins() {
+        val notPins = listOf(
+            "Regd Office: Bangalore Pincode 560001", "Regd Office:\nMG Road, Bangalore\nPin Code 560001", "Gyftr, Pin Code 560001",
+            "Pincode 560001", "Pin Code 560001", "Use code 999999 for 5% off", "Your OTP is 999999", "Help code 999999",
+        )
+        val rows = listOf("%s Rs. 500 %s", "%s Flipkart %s", "%s 31 Dec 2027 %s", "%2\$s %1\$s", "PIN: %2\$s\nCard: %1\$s", "Card: %s\nPIN: %s")
+        for (x in notPins) for (row in rows) for (gap in listOf("\n", "\n\n")) {
+            val one = row.format(a, "111111")
+            val two = one + gap + row.format(b, "222222")
+            assertPins("$one\n\n$x", a to "111111")
+            assertPins("$x\n\n$one", a to "111111")
+            assertPins("$two\n\n$x", a to "111111", b to "222222")
+            assertPins("$x\n\n$two", a to "111111", b to "222222")
+        }
+    }
+
+    @Test fun voucherPinCodeIsAPin() {
+        for (label in listOf("Card PIN Code", "PIN Code", "Voucher Pincode", "Pincode", "Activation code"))
+            assertPins("Card: $a\n$label: 111111", a to "111111")
+    }
+
+    @Test fun pinBelowBlankLineAndAboveNextCard() {
+        assertPins("Card: $a\n\nPIN: 111111\nCard: $b\n\nPIN: 222222", a to "111111", b to "222222")
+    }
+
+    @Test fun orderNumberIsNeverThePin() {
+        assertPins("Order 654321 voucher $a", a to null)
+        assertPins("Card: $a\nTxn: TXN1234567890123\nPIN: 111111", a to "111111", "TXN1234567890123" to null)
+    }
+
+    @Test fun onePinForAllCards() {
+        assertPins("PIN for all cards: 111111\n$a\n$b\n$c", a to "111111", b to "111111", c to "111111")
+    }
+
+    @Test fun severalCardsOnOneLine() {
+        assertPins("$a 111111 $b 222222", a to "111111", b to "222222")
+        assertPins("$a Rs. 500 PIN: 111111 $b Rs. 500 PIN: 222222", a to "111111", b to "222222")
+        assertPins("111111 $a 222222 $b", a to "111111", b to "222222")
+        assertPins("Cards $a, $b\nPIN: 111111\nPIN: 222222", a to null, b to null)
+    }
+
+    @Test fun repeatedPinsAndCardNumbers() {
+        assertPins("Card: $a\nPIN: 111111\nCard: $b\nPIN: 111111", a to "111111", b to "111111")
+        assertPins("Card: $a\n$a\nPIN: 111111\nCard: $b\n$b\nPIN: 222222", a to "111111", b to "222222")
+        assertPins("Cards: $a, $b\n$a\nPIN: 111111\n$b\nPIN: 222222", a to "111111", b to "222222")
+    }
+
     @Test fun plainWordsAreNotCards() {
         assertEquals(0, GiftCardParser.parse("responsibilities and CONGRATULATIONS").cards.size)
     }
