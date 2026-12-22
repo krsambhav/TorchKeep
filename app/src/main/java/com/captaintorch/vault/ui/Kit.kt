@@ -325,6 +325,9 @@ fun VaultMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Mod
 class ModalState { var count by mutableIntStateOf(0) }
 val LocalModalState = staticCompositionLocalOf { ModalState() }
 
+/** False while the lock screen covers the app (screens stay composed so a half-filled form survives). */
+val LocalVaultActive = androidx.compose.runtime.compositionLocalOf { true }
+
 /** Softens and dims everything inside it, status bar area included, while a [VaultDialog] is open. */
 @Composable
 fun ModalBackdrop(content: @Composable () -> Unit) {
@@ -381,6 +384,12 @@ fun VaultDialog(
                 // The app draws the scrim (it reaches behind the status bar, which this window doesn't) and the movement is drawn here.
                 w.setDimAmount(0f)
                 w.setWindowAnimations(0)
+                // A dialog is its own window: give it the main window's tapjacking filter and, on Android 14+,
+                // keep apps with accessibility access (other than real assistive tools) from reading it.
+                w.decorView.filterTouchesWhenObscured = true
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    w.decorView.setAccessibilityDataSensitive(android.view.View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+                }
                 WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
             }
         }

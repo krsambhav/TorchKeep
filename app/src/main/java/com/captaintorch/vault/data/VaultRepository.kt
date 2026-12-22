@@ -116,6 +116,10 @@ class VaultRepository(context: Context) {
         keyFileV2.delete()
         KeyManager.deleteKey()
         _data.value = VaultData()
+        // Nothing of the old vault left behind: debug log, a card photo from an unfinished scan, a pending clipboard copy
+        com.captaintorch.vault.diag.ErrorLog.clear(appContext)
+        runCatching { File(appContext.cacheDir, "scans").deleteRecursively() }
+        com.captaintorch.vault.ui.SecureClipboard.clear(appContext)
     }
 
     private fun write(f: AtomicFile, bytes: ByteArray) {

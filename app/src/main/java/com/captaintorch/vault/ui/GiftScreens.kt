@@ -584,7 +584,7 @@ fun GiftPasteScreen(
     LaunchedEffect(result.brand) { if (!brandTouched) brand = result.brand.orEmpty() }
 
     fun draftOf(p: ParsedCard) = drafts[p.cardNumber] ?: Draft(
-        selected = p.cardNumber.uppercase() !in existingNumbers,
+        selected = com.captaintorch.vault.security.NumberKeys.of(p.cardNumber) !in existingNumbers,
         pin = p.pin.orEmpty(),
         amount = p.amount?.let(Fmt::amountPlain).orEmpty(),
         expiry = p.expiry,
@@ -749,7 +749,7 @@ fun GiftPasteScreen(
                 }
                 items(result.cards, key = { it.cardNumber }) { p ->
                     val d = draftOf(p)
-                    val dup = p.cardNumber.uppercase() in existingNumbers
+                    val dup = com.captaintorch.vault.security.NumberKeys.of(p.cardNumber) in existingNumbers
                     Panel(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1037,7 +1037,7 @@ fun GiftEditScreen(
 ) {
     var brand by remember { mutableStateOf(existing?.brand.orEmpty()) }
     var number by remember { mutableStateOf(existing?.cardNumber.orEmpty()) }
-    val duplicate = number.isNotBlank() && number.trim().uppercase() in otherNumbers
+    val duplicate = number.isNotBlank() && com.captaintorch.vault.security.NumberKeys.of(number) in otherNumbers
     var pin by remember { mutableStateOf(existing?.pin.orEmpty()) }
     var amount by remember { mutableStateOf(existing?.amount?.let(Fmt::amountPlain).orEmpty()) }
     var expiry by remember { mutableStateOf(existing?.expiry) }

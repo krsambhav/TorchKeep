@@ -1095,8 +1095,10 @@ fun CreditDetailScreen(
     onDelete: () -> Unit,
     onSaveNotes: (String) -> Unit,
     onTogglePin: () -> Unit = {},
+    onExternalLaunch: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
+    val reauth = com.captaintorch.vault.security.rememberReauth(onExternalLaunch)
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmShare by remember { mutableStateOf(false) }
     var revealTile by remember { mutableStateOf(false) }
@@ -1159,14 +1161,18 @@ fun CreditDetailScreen(
     }
 
     // Number, expiry and CVV on 3 lines, sent to the app the user picks. It leaves TorchKeep for good, so ask first.
-    fun share(withCvv: Boolean) {
-        confirmShare = false
+    fun sendCard(withCvv: Boolean) {
         val text = listOfNotNull(
             Fmt.cardNumber(card.number), card.expiryText, card.cvv.takeIf { withCvv && it.isNotEmpty() },
         ).joinToString("\n")
         ctx.startActivity(
             Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share card details"),
         )
+    }
+    // A fresh fingerprint or screen lock first: the open vault alone isn't enough to send a card out of it.
+    fun share(withCvv: Boolean) {
+        confirmShare = false
+        reauth.confirm("Share card details") { sendCard(withCvv) }
     }
     val hasCvv = card.cvv.isNotEmpty()
     VaultDialog(
@@ -1222,7 +1228,8 @@ internal fun Context.findActivity(): Activity? {
 @Composable
 fun CreditEditScreen(
     existing: CreditCard?,
-    allCards: List<CreditCard>,
+    /** Salted hashes (NumberKeys) of the other saved cards' numbers. */
+    takenNumbers: Set<String>,
     onBack: () -> Unit,
     onSave: (CreditCard) -> Unit,
     onExternalLaunch: () -> Unit = {},
@@ -1240,6 +1247,11 @@ fun CreditEditScreen(
     }
     var cvv by remember { mutableStateOf(existing?.cvv.orEmpty()) }
     var showCvv by remember { mutableStateOf(false) }
+    // The form survives the lock screen for a few minutes; a CVV typed into it doesn't.
+    val active = LocalVaultActive.current
+    LaunchedEffect(active) {
+        if (!active && cvv != existing?.cvv.orEmpty()) { cvv = ""; showCvv = false }
+    }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
     /** Network picked by hand; null = follow what the number says. */
     var picked by remember { mutableStateOf(existing?.networkChoice) }
@@ -1289,7 +1301,7 @@ fun CreditEditScreen(
     val network = picked ?: detected
     val numberOk = number.length in 12..19
     val luhnOk = luhnValid(number)
-    val duplicate = allCards.any { it.number == number && it.id != existing?.id }
+    val duplicate = number.isNotEmpty() && com.captaintorch.vault.security.NumberKeys.of(number) in takenNumbers
     val expMonth = expiry.take(2).toIntOrNull()
     val expYear = expiry.drop(2).toIntOrNull()?.let { 2000 + it }
     val expiryOk = expiry.isEmpty() || (expiry.length == 4 && expMonth in 1..12)

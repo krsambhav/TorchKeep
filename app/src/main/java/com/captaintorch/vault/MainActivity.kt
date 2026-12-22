@@ -87,7 +87,9 @@ class MainActivity : FragmentActivity() {
     /**
      * The app's screens stay alive under the lock screen, so leaving TorchKeep (to copy a CVV from the
      * bank app, say) doesn't throw away a half-filled form. Held in memory only, never written to disk,
-     * and dropped after DRAFT_KEEP_MS locked, on "Lock now", or when the vault is erased.
+     * and dropped after DRAFT_KEEP_MS locked, on "Lock now", or when the vault is erased. A CVV typed into
+     * the form is cleared as soon as the vault locks, and forms keep only salted hashes of other cards'
+     * numbers for the duplicate check, not the cards.
      */
     private var appAlive by mutableStateOf(false)
     private val dropDraft = Runnable { appAlive = false }
@@ -111,6 +113,8 @@ class MainActivity : FragmentActivity() {
         // Re-arm reminders every launch: some phones drop app alarms after a swipe-away or force stop.
         runCatching { com.captaintorch.vault.reminder.Reminders.schedule(applicationContext) }
         com.captaintorch.vault.ui.SecureClipboard.clearIfOverdue(applicationContext)
+        // A card photo left behind by a scan that was cut short (app closed mid-scan)
+        runCatching { java.io.File(cacheDir, "scans").deleteRecursively() }
         keyguard = getSystemService(KeyguardManager::class.java)
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), authCallback)
         sharedText = sharedTextFrom(intent)
@@ -133,7 +137,7 @@ class MainActivity : FragmentActivity() {
                             if (appAlive) Box(
                                 if (active) Modifier.fillMaxSize()
                                 else Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics {},
-                            ) {
+                            ) { CompositionLocalProvider(com.captaintorch.vault.ui.LocalVaultActive provides active) {
                                 VaultApp(
                                     repo = repo,
                                     sharedText = sharedText,
@@ -152,7 +156,7 @@ class MainActivity : FragmentActivity() {
                                     strongBox = KeyManager.isStrongBox(),
                                     active = active,
                                 )
-                            }
+                            } }
                             AnimatedVisibility(
                                 g != Gate.Unlocked,
                                 enter = fadeIn(Motion.std(160)),
@@ -249,7 +253,10 @@ class MainActivity : FragmentActivity() {
         if (gate == Gate.Unlocked) {
             gate = Gate.Locked
             handler.removeCallbacks(dropDraft)
-            if (keepDraft) handler.postDelayed(dropDraft, DRAFT_KEEP_MS) else appAlive = false
+            if (keepDraft) handler.postDelayed(dropDraft, DRAFT_KEEP_MS) else {
+                appAlive = false
+                runCatching { java.io.File(cacheDir, "scans").deleteRecursively() }
+            }
         }
     }
 
@@ -393,7 +400,7 @@ class MainActivity : FragmentActivity() {
     }
 
     companion object {
-        private const val DRAFT_KEEP_MS = 10 * 60_000L
+        private const val DRAFT_KEEP_MS = 5 * 60_000L
         private const val IDLE_LOCK_MS = 2 * 60_000L
         private const val MOVE_PROMPT_DELAY_MS = 600L
     }

@@ -45,7 +45,7 @@ The app does not have the internet permission. No servers, no accounts, no sign-
 Every card is encrypted with AES-256-GCM. The key lives in your phone's secure hardware (Android Keystore, StrongBox where available) and unlocks only with your fingerprint, face or screen lock.
 
 ✦ Locks itself
-TorchKeep locks when you leave the app and after 2 minutes idle. Screenshots and screen recording are blocked, and the app shows blank in Recents.
+TorchKeep locks when you leave the app, or after a delay you choose. Turning the screen off always locks it. Screenshots and screen recording are blocked, and the app shows blank in Recents.
 
 ✦ Safer copying
 Copied numbers are marked sensitive and cleared from the clipboard after 45 seconds. Revealed numbers hide again after 20 seconds.
@@ -54,16 +54,22 @@ CREDIT CARDS
 
 ✦ Add a card in seconds: tap it on your phone (NFC) to read the number and expiry, scan a photo of it, or type it in
 ✦ Pick your bank and card from a list of 450+ Indian credit cards
-✦ Cards shown in their real colours, with the network logo
+✦ Cards shown in their real colours, with bank and network logos
+✦ The bank is suggested from the first 6 digits of the card number
 ✦ One-tap copy for number, expiry, CVV, or all three
 ✦ Payment due dates with reminders
-✦ Pin favourites, group by bank, filter, and sort by bank, recently added, expiry or due date
+✦ Pin favourites, group by bank, collapse or expand all, filter, and sort by bank, recently added, expiry or due date
+✦ Light, dark and four more themes, accent colours, fonts and text sizes
 
 GIFT CARDS
 
-✦ Paste or share gift card messages and TorchKeep pulls out the card numbers, PINs, amounts and expiry
-✦ Grouped by brand, with copy for number, PIN, or both
-✦ Copy every card of a brand at once
+✦ Paste or share gift card messages, or scan a photo or screenshot (barcodes and QR codes too), and TorchKeep pulls out the card numbers, PINs, amounts and expiry
+✦ Expiry reminders before a card runs out
+✦ Record partial spends: the balance updates and the card is marked used at zero
+✦ Pay an amount: TorchKeep picks cards of that brand, soonest expiry first, and copies them all
+✦ Note where you bought each card and what you paid, and see what you saved this year
+✦ Grouped by brand in brand colours, with copy for number, PIN, or both, and redeem links for Amazon, Flipkart and Google Play
+✦ Select several cards to copy, mark used or delete them together
 
 BACKUP
 
@@ -161,6 +167,21 @@ No camera permission (the scan uses the system camera app or gallery), no exact 
 ```
 <en-IN>
 First release of TorchKeep: an offline, encrypted vault for your credit cards and gift cards. Tap or scan a card to add it, copy details in one tap, set due date reminders, and back up to an encrypted file.
+</en-IN>
+```
+
+## Release history
+
+**1.2.0** (versionCode 32, `../TorchKeep-1.2.0-build32-play.aab`), release name `1.2.0`, notes:
+```
+<en-IN>
+Gift cards got a big upgrade:
+• Expiry reminders before a card runs out
+• Partial spends: the balance updates and the card turns Used at zero
+• Pay an amount: picks cards soonest expiry first and copies them all
+• Scan a photo or screenshot, barcodes and QR codes too
+• Purchase details and a yearly savings total
+Also new: bank and network logos, bank suggested from the card number, more reliable Tap card, collapse or expand all, and a duplicate check.
 </en-IN>
 ```
 

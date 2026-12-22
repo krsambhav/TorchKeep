@@ -104,6 +104,8 @@ import androidx.compose.ui.unit.dp
 import com.captaintorch.vault.data.VaultJson
 import com.captaintorch.vault.data.VaultRepository
 import com.captaintorch.vault.security.AutoLock
+import com.captaintorch.vault.security.NumberKeys
+import com.captaintorch.vault.security.rememberReauth
 import com.captaintorch.vault.security.BackupCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -235,15 +237,18 @@ fun VaultApp(
                             onDelete = { repo.deleteCredit(card.id); close(); toast("Card deleted") },
                             onSaveNotes = { n -> repo.upsertCredit(card.copy(notes = n)) },
                             onTogglePin = { repo.upsertCredit(card.copy(pinned = !card.pinned)) },
+                            onExternalLaunch = onExternalLaunch,
                         )
                     }
 
                     is Screen.CreditEdit -> {
-                        // As they were when the form opened: a card saved here must not be reported as its own duplicate.
-                        val before = remember { data.creditCards }
+                        // As they were when the form opened. Other cards only as salted hashes of their numbers:
+                        // the form can stay alive under the lock screen.
+                        val existing = remember { s.id?.let { id -> data.creditCards.find { it.id == id } } }
+                        val taken = remember { NumberKeys.setOf(data.creditCards.filter { it.id != s.id }.map { it.number }) }
                         CreditEditScreen(
-                            existing = s.id?.let { id -> before.find { it.id == id } },
-                            allCards = before,
+                            existing = existing,
+                            takenNumbers = taken,
                             onBack = ::close,
                             onSave = { card ->
                                 if (here == stack) {
@@ -259,7 +264,7 @@ fun VaultApp(
 
                     is Screen.GiftPaste -> GiftPasteScreen(
                         initialText = s.text,
-                        existingNumbers = remember { data.giftCards.map { it.cardNumber.uppercase() }.toSet() },
+                        existingNumbers = remember { NumberKeys.setOf(data.giftCards.map { it.cardNumber }) },
                         ownBrands = remember { data.giftCards.map { it.brand }.distinct() },
                         creditTitles = remember { data.creditCards.map { it.title }.distinct() },
                         onExternalLaunch = onExternalLaunch,
@@ -295,7 +300,7 @@ fun VaultApp(
                         ownBrands = remember { data.giftCards.map { it.brand }.distinct() },
                         creditTitles = remember { data.creditCards.map { it.title }.distinct() },
                         // As they were when the form opened: a card saved here must not be reported as its own duplicate.
-                        otherNumbers = remember { data.giftCards.filter { it.id != s.id }.map { it.cardNumber.uppercase() }.toSet() },
+                        otherNumbers = remember { NumberKeys.setOf(data.giftCards.filter { it.id != s.id }.map { it.cardNumber }) },
                         onBack = ::close,
                         onSave = { if (here == stack) { repo.upsertGift(it); tab = Tab.GIFT; close(); toast("Gift card saved") } },
                     )
@@ -354,7 +359,8 @@ private fun HomeScreen(
     val privacyIssues = remember(focused) { if (PrivacyCheck.bannerOn(ctx)) PrivacyCheck.pending(ctx).size else 0 }
 
     // ── Backup export / import ──
-    var exportPass by remember { mutableStateOf<String?>(null) }
+    var exportPass by remember { mutableStateOf<CharArray?>(null) }
+    val reauth = rememberReauth(onExternalLaunch)
     var askExportPass by remember { mutableStateOf(false) }
     var importUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -362,13 +368,16 @@ private fun HomeScreen(
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pass = exportPass
         exportPass = null
-        if (uri == null || pass == null) return@rememberLauncherForActivityResult
+        if (uri == null || pass == null) { pass?.fill('\u0000'); return@rememberLauncherForActivityResult }
         busy = true
         scope.launch {
             val ok = runCatching {
                 val plain = repo.plainJsonForBackup()
-                val blob = withContext(Dispatchers.Default) { BackupCrypto.encrypt(pass.toCharArray(), plain) }
-                plain.fill(0)
+                val blob = try {
+                    withContext(Dispatchers.Default) { BackupCrypto.encrypt(pass, plain) }
+                } finally {
+                    plain.fill(0); pass.fill('\u0000')
+                }
                 withContext(Dispatchers.IO) {
                     ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(blob) }
                 }
@@ -409,7 +418,8 @@ private fun HomeScreen(
                         DropdownMenuItem(
                             text = { Text("Export encrypted backup") },
                             leadingIcon = { Icon(Icons.Rounded.Backup, null) },
-                            onClick = { menu = false; askExportPass = true },
+                            // A fresh fingerprint or screen lock first: the open vault alone isn't enough to export everything
+                            onClick = { menu = false; reauth.confirm("Export backup") { askExportPass = true } },
                         )
                         DropdownMenuItem(
                             text = { Text("Import backup") },
@@ -534,7 +544,7 @@ private fun HomeScreen(
         onDismiss = { askExportPass = false },
         onConfirm = { pass ->
             askExportPass = false
-            exportPass = pass
+            exportPass = pass.toCharArray()
             onExternalLaunch()
             createDoc.launch("torchkeep-backup-${LocalDate.now()}.torchkeep")
         },
@@ -575,7 +585,12 @@ private fun HomeScreen(
                                 out.toByteArray()
                             }
                         }
-                        val plain = withContext(Dispatchers.Default) { BackupCrypto.decrypt(pass.toCharArray(), blob) }
+                        val chars = pass.toCharArray()
+                        val plain = try {
+                            withContext(Dispatchers.Default) { BackupCrypto.decrypt(chars, blob) }
+                        } finally {
+                            chars.fill('\u0000')
+                        }
                         val incoming = VaultJson.decode(String(plain, Charsets.UTF_8))
                         plain.fill(0)
                         var added = 0 to 0
