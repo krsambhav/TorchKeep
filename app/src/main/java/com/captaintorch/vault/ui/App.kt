@@ -6,8 +6,10 @@ import com.captaintorch.vault.diag.ErrorLog
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Favorite
+import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
@@ -105,6 +107,7 @@ import com.captaintorch.vault.data.VaultJson
 import com.captaintorch.vault.data.VaultRepository
 import com.captaintorch.vault.security.AutoLock
 import com.captaintorch.vault.security.NumberKeys
+import com.captaintorch.vault.security.Session
 import com.captaintorch.vault.security.rememberReauth
 import com.captaintorch.vault.security.BackupCrypto
 import kotlinx.coroutines.Dispatchers
@@ -364,11 +367,30 @@ private fun HomeScreen(
     var askExportPass by remember { mutableStateOf(false) }
     var importUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // The vault locked while the file picker was open, so nothing was saved: say so after the next unlock.
+    var exportInterrupted by remember { mutableStateOf(false) }
+    val active = LocalVaultActive.current
+    LaunchedEffect(active, exportInterrupted) {
+        if (!active) {
+            exportPass?.fill('\u0000')
+            exportPass = null
+        } else if (exportInterrupted) {
+            exportInterrupted = false
+            onToast("Backup not saved because the vault locked. Export it again.")
+        }
+    }
 
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pass = exportPass
         exportPass = null
-        if (uri == null || pass == null) { pass?.fill('\u0000'); return@rememberLauncherForActivityResult }
+        if (uri == null) { pass?.fill('\u0000'); return@rememberLauncherForActivityResult }
+        // Locked while the picker was open: stop before touching the file, which may be an older, good backup.
+        if (pass == null || !Session.isOpen) {
+            pass?.fill('\u0000')
+            exportInterrupted = true
+            scope.launch { withContext(Dispatchers.IO) { deleteIfEmpty(ctx, uri) } }
+            return@rememberLauncherForActivityResult
+        }
         busy = true
         scope.launch {
             val ok = runCatching {
@@ -628,6 +650,14 @@ private fun HomeScreen(
             Modifier.fillMaxWidth().padding(vertical = 8.dp).height(4.dp),
             trackColor = LocalVaultExtras.current.fill,
         )
+    }
+}
+
+/** Removes the empty file the picker made for a backup that was never written. A file with anything in it is kept. */
+private fun deleteIfEmpty(ctx: Context, uri: Uri) {
+    runCatching {
+        val size = ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+        if (size == 0L) DocumentsContract.deleteDocument(ctx.contentResolver, uri)
     }
 }
 

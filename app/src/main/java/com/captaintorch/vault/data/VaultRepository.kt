@@ -104,7 +104,11 @@ class VaultRepository(context: Context) {
     /** Re-reads the gift reminder defaults after they change in settings. */
     fun resyncReminders() = Reminders.sync(appContext, _data.value)
 
-    fun plainJsonForBackup(): ByteArray = VaultJson.encode(_data.value).toByteArray(Charsets.UTF_8)
+    /** Throws when the vault is locked: its cards are out of memory then, and the backup would be empty. */
+    fun plainJsonForBackup(): ByteArray {
+        check(Session.isOpen) { "Vault is locked" }
+        return VaultJson.encode(_data.value).toByteArray(Charsets.UTF_8)
+    }
 
     /** Irreversible: deletes the encrypted files and the hardware key. */
     fun wipeAll() {

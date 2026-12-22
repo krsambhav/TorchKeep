@@ -59,7 +59,6 @@ import javax.crypto.Cipher
 class MainActivity : FragmentActivity() {
 
     private lateinit var repo: VaultRepository
-    private lateinit var prompt: BiometricPrompt
     private lateinit var keyguard: KeyguardManager
 
     private var gate by mutableStateOf<Gate>(Gate.Locked)
@@ -116,7 +115,6 @@ class MainActivity : FragmentActivity() {
         // A card photo left behind by a scan that was cut short (app closed mid-scan)
         runCatching { java.io.File(cacheDir, "scans").deleteRecursively() }
         keyguard = getSystemService(KeyguardManager::class.java)
-        prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), authCallback)
         sharedText = sharedTextFrom(intent)
         gate = if (keyguard.isDeviceSecure) Gate.Locked else Gate.NoScreenLock
 
@@ -317,7 +315,16 @@ class MainActivity : FragmentActivity() {
             .setSubtitle("Your cards stay encrypted on this phone")
             .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
             .build()
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        authenticate(info, cipher)
+    }
+
+    /**
+     * A new prompt every time: all prompts in an activity share one callback slot, filled when a prompt is created.
+     * A kept prompt would report to whichever was created last (e.g. the check before an export) and never unlock.
+     */
+    private fun authenticate(info: BiometricPrompt.PromptInfo, cipher: Cipher) {
+        BiometricPrompt(this, ContextCompat.getMainExecutor(this), authCallback)
+            .authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
     private val authCallback = object : BiometricPrompt.AuthenticationCallback() {
@@ -374,7 +381,7 @@ class MainActivity : FragmentActivity() {
             .setSubtitle("One more check moves your vault to its new secure key")
             .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
             .build()
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        authenticate(info, cipher)
     }
 
     private fun finishMoveToV2(cipher: Cipher) {
