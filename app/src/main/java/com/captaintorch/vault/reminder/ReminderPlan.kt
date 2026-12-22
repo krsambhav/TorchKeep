@@ -2,6 +2,7 @@ package com.captaintorch.vault.reminder
 
 import com.captaintorch.vault.data.CreditCard
 import com.captaintorch.vault.data.GiftCard
+import com.captaintorch.vault.data.VaultJson
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -55,21 +56,26 @@ data class Reminder(val entry: ReminderEntry, val date: LocalDate, val due: Loca
 object ReminderPlan {
     /** Reminders of [e] on or after [today], for the next two due dates. */
     fun upcoming(e: ReminderEntry, today: LocalDate): List<Reminder> {
-        val first = e.nextDue(today) ?: return emptyList()
+        // A schedule saved from a damaged vault can hold a date too far off to count from or set an alarm for
+        val first = e.nextDue(today)?.takeIf(VaultJson::saneDate) ?: return emptyList()
         val second = e.nextDue(first.plusDays(1))
         return listOfNotNull(first, second).flatMap { due -> e.days.map { Reminder(e, due.minusDays(it.toLong()), due) } }
             .filter { !it.date.isBefore(today) }
             .distinctBy { it.key }
     }
 
+    /** [upcoming] for every entry; one that can't be worked out is skipped so the others still remind. */
+    private fun allUpcoming(entries: List<ReminderEntry>, today: LocalDate): List<Reminder> =
+        entries.flatMap { e -> runCatching { upcoming(e, today).onEach { it.at } }.getOrDefault(emptyList()) }
+
     /** Reminders that should be showing at [now] and haven't been shown yet (missed ones from earlier today too). */
     fun due(entries: List<ReminderEntry>, now: LocalDateTime, shown: Set<String>): List<Reminder> =
-        entries.flatMap { upcoming(it, now.toLocalDate()) }
+        allUpcoming(entries, now.toLocalDate())
             .filter { it.date == now.toLocalDate() && !it.at.isAfter(now) && it.key !in shown }
 
     /** When the next alarm should go off, or null if there's nothing to remind. */
     fun nextAlarm(entries: List<ReminderEntry>, now: LocalDateTime, shown: Set<String>): LocalDateTime? =
-        entries.flatMap { upcoming(it, now.toLocalDate()) }
+        allUpcoming(entries, now.toLocalDate())
             .filter { it.key !in shown }
             .minOfOrNull { maxOf(it.at, now.plusSeconds(5)) }
 }

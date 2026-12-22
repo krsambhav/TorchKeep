@@ -173,18 +173,53 @@ data class VaultData(
     val creditCards: List<CreditCard> = emptyList(),
     val giftCards: List<GiftCard> = emptyList(),
 ) {
-    /** Adds items from [other] whose card number is not already present. Returns merged data and counts added. */
+    /**
+     * Adds items from [other] whose card number is not already present. Returns merged data and counts added.
+     * An added card whose id is taken (the same card before its number was edited) gets a new id.
+     */
     fun mergeFrom(other: VaultData): Triple<VaultData, Int, Int> {
         val ccNums = creditCards.map { it.number }.toHashSet()
         val gcNums = giftCards.map { it.cardNumber.uppercase() }.toHashSet()
+        val ccIds = creditCards.map { it.id }.toHashSet()
+        val gcIds = giftCards.map { it.id }.toHashSet()
+        fun freshId(taken: MutableSet<String>) = UUID.randomUUID().toString().also(taken::add)
         val newCc = other.creditCards.filter { ccNums.add(it.number) }
+            .map { if (ccIds.add(it.id)) it else it.copy(id = freshId(ccIds)) }
         val newGc = other.giftCards.filter { gcNums.add(it.cardNumber.uppercase()) }
+            .map { if (gcIds.add(it.id)) it else it.copy(id = freshId(gcIds)) }
         return Triple(copy(creditCards = creditCards + newCc, giftCards = giftCards + newGc), newCc.size, newGc.size)
     }
 }
 
 object VaultJson {
     private const val VERSION = 1
+
+    // What the editors can produce. Anything else is damage and is dropped, so it can't crash the app on every unlock.
+    private val EXP_YEARS = 2000..2099 // typed as MM/YY
+    private val DATE_YEARS = 1900..2100 // the date picker's years
+    private val REMIND_DAYS = 0..365
+
+    internal fun saneDate(d: LocalDate): Boolean = d.year in DATE_YEARS
+
+    private fun JSONObject.intOrNull(key: String): Int? = optInt(key, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }
+    private fun JSONObject.moneyOrNull(key: String): Double? = optDouble(key).takeIf { it.isFinite() && it >= 0 }
+    private fun JSONObject.dateOrNull(key: String): LocalDate? =
+        runCatching { LocalDate.parse(optString(key)) }.getOrNull()?.takeIf(::saneDate)
+    private fun JSONArray.remindDays(): List<Int> =
+        (0 until length()).map { optInt(it, -1) }.filter { it in REMIND_DAYS }.distinct()
+
+    /**
+     * Gives later cards sharing an id a new one (older versions could save such vaults). Derived, not random:
+     * opening a vault doesn't save it, so the id must come out the same on every unlock until the next save.
+     */
+    private fun <T> List<T>.withUniqueIds(id: (T) -> String, withId: (T, String) -> T): List<T> {
+        val seen = HashSet<String>()
+        return mapIndexed { i, card ->
+            var next = id(card)
+            while (!seen.add(next)) next = UUID.nameUUIDFromBytes("$next#$i".toByteArray()).toString()
+            if (next == id(card)) card else withId(card, next)
+        }
+    }
 
     fun encode(v: VaultData): String = JSONObject().apply {
         put("version", VERSION)
@@ -227,6 +262,7 @@ object VaultJson {
         })
     }.toString()
 
+    /** Opens the user's own vault as well as backups: a bad optional value is dropped, only a broken structure throws. */
     fun decode(s: String): VaultData {
         val o = JSONObject(s)
         val cc = o.optJSONArray("creditCards") ?: JSONArray()
@@ -238,46 +274,46 @@ object VaultJson {
                     id = c.optString("id").ifEmpty { UUID.randomUUID().toString() },
                     bank = c.optString("bank"), name = c.optString("name"), holder = c.optString("holder"),
                     number = c.getString("number"),
-                    expMonth = if (c.has("expMonth")) c.getInt("expMonth") else null,
-                    expYear = if (c.has("expYear")) c.getInt("expYear") else null,
+                    expMonth = c.intOrNull("expMonth")?.takeIf { it in 1..12 },
+                    expYear = c.intOrNull("expYear")?.takeIf { it in EXP_YEARS },
                     cvv = c.optString("cvv"), notes = c.optString("notes"), addedAt = c.optLong("addedAt"),
                     networkChoice = c.optString("network").takeIf { it.isNotEmpty() }
                         ?.let { n -> Network.entries.find { it.name == n } },
                     pinned = c.optBoolean("pinned"),
-                    dueDay = if (c.has("dueDay")) c.getInt("dueDay").coerceIn(1, 31) else null,
-                    remindDays = c.optJSONArray("remindDays")?.let { a -> (0 until a.length()).map { a.getInt(it) } }
-                        ?: (if (c.has("remindDaysBefore")) listOf(c.getInt("remindDaysBefore")) else emptyList()),
-                    billDay = if (c.has("billDay")) c.getInt("billDay").coerceIn(1, 31) else null,
-                    dueAfterBill = if (c.has("dueAfterBill")) c.getInt("dueAfterBill").coerceIn(1, 60) else null,
+                    dueDay = c.intOrNull("dueDay")?.coerceIn(1, 31),
+                    remindDays = c.optJSONArray("remindDays")?.remindDays()
+                        ?: listOfNotNull(c.intOrNull("remindDaysBefore")?.takeIf { it in REMIND_DAYS }),
+                    billDay = c.intOrNull("billDay")?.coerceIn(1, 31),
+                    dueAfterBill = c.intOrNull("dueAfterBill")?.coerceIn(1, 60),
                     remindAt = c.optInt("remindAt", CreditCard.DEFAULT_REMIND_AT).coerceIn(0, 24 * 60 - 1),
                 )
-            },
+            }.withUniqueIds({ it.id }, { c, id -> c.copy(id = id) }),
             giftCards = (0 until gc.length()).map { i ->
                 val g = gc.getJSONObject(i)
                 GiftCard(
                     id = g.optString("id").ifEmpty { UUID.randomUUID().toString() },
                     brand = g.optString("brand"), cardNumber = g.getString("cardNumber"), pin = g.optString("pin"),
-                    amount = if (g.has("amount")) g.getDouble("amount") else null,
-                    expiry = g.optString("expiry").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+                    amount = g.moneyOrNull("amount"),
+                    expiry = g.dateOrNull("expiry"),
                     notes = g.optString("notes"), used = g.optBoolean("used"), addedAt = g.optLong("addedAt"),
                     pinned = g.optBoolean("pinned"),
                     uses = g.optJSONArray("uses")?.let { a ->
-                        (0 until a.length()).map { j ->
-                            val u = a.getJSONObject(j)
+                        (0 until a.length()).mapNotNull(a::optJSONObject).map { u ->
                             GiftUse(
                                 id = u.optString("id").ifEmpty { UUID.randomUUID().toString() },
-                                amount = u.getDouble("amount"),
-                                date = u.optString("date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse) ?: LocalDate.now(),
+                                amount = u.moneyOrNull("amount") ?: 0.0,
+                                date = u.dateOrNull("date") ?: LocalDate.now(),
                                 note = u.optString("note"),
                             )
                         }
                     } ?: emptyList(),
-                    paid = if (g.has("paid")) g.getDouble("paid") else null,
+                    paid = g.moneyOrNull("paid"),
                     boughtFrom = g.optString("boughtFrom"),
                     paidWith = g.optString("paidWith"),
-                    remindDays = g.optJSONArray("remindDays")?.let { a -> (0 until a.length()).map { a.getInt(it) } },
+                    // An empty list means "none"; a list with nothing valid in it falls back to the default
+                    remindDays = g.optJSONArray("remindDays")?.let { a -> a.remindDays().takeIf { it.isNotEmpty() || a.length() == 0 } },
                 )
-            },
+            }.withUniqueIds({ it.id }, { g, id -> g.copy(id = id) }),
         )
     }
 }

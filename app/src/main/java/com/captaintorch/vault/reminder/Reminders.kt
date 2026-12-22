@@ -59,18 +59,21 @@ object Reminders {
 
     private fun decode(json: String): List<ReminderEntry> {
         val arr = JSONArray(json)
-        return (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            ReminderEntry(
-                id = o.getString("id"), title = o.getString("title"),
-                dueDay = if (o.has("dueDay")) o.getInt("dueDay") else null,
-                billDay = if (o.has("billDay")) o.getInt("billDay") else null,
-                dueAfterBill = if (o.has("dueAfterBill")) o.getInt("dueAfterBill") else null,
-                days = o.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.getInt(it) } }
-                    ?: listOf(o.getInt("daysBefore")), // legacy entry
-                at = o.optInt("at", CreditCard.DEFAULT_REMIND_AT),
-                expiry = o.optString("expiry").takeIf { it.isNotEmpty() }?.let(java.time.LocalDate::parse),
-            )
+        return (0 until arr.length()).mapNotNull { i ->
+            // One damaged entry must not lose the others
+            runCatching {
+                val o = arr.getJSONObject(i)
+                ReminderEntry(
+                    id = o.getString("id"), title = o.getString("title"),
+                    dueDay = if (o.has("dueDay")) o.getInt("dueDay") else null,
+                    billDay = if (o.has("billDay")) o.getInt("billDay") else null,
+                    dueAfterBill = if (o.has("dueAfterBill")) o.getInt("dueAfterBill") else null,
+                    days = o.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.getInt(it) } }
+                        ?: listOf(o.getInt("daysBefore")), // legacy entry
+                    at = o.optInt("at", CreditCard.DEFAULT_REMIND_AT),
+                    expiry = o.optString("expiry").takeIf { it.isNotEmpty() }?.let(java.time.LocalDate::parse),
+                )
+            }.getOrNull()
         }
     }
 
@@ -92,14 +95,20 @@ object Reminders {
         return list
     }
 
-    /** Call whenever the vault changes (while unlocked). */
+    /** Call whenever the vault changes (while unlocked). Never throws: a reminder problem must not stop an unlock or save. */
     fun sync(c: Context, data: VaultData) {
-        val days = GiftReminderPrefs.days(c)
-        val at = GiftReminderPrefs.at(c)
-        val list = data.creditCards.mapNotNull(ReminderEntry::of) +
-            data.giftCards.mapNotNull { g -> ReminderEntry.ofGift(g, giftTitle(g.brand, g.balance), days, at) }
-        if (list != entries(c) || prefs(c).contains(KEY_LEGACY)) runCatching { save(c, list) }
-        schedule(c)
+        runCatching {
+            val days = GiftReminderPrefs.days(c)
+            val at = GiftReminderPrefs.at(c)
+            fun entry(build: () -> ReminderEntry?) =
+                runCatching(build).onFailure { e -> ErrorLog.record(c, "Reminders: read card", e) }.getOrNull()
+            val list = data.creditCards.mapNotNull { entry { ReminderEntry.of(it) } } +
+                data.giftCards.mapNotNull { g -> entry { ReminderEntry.ofGift(g, giftTitle(g.brand, g.balance), days, at) } }
+            if (list != entries(c) || prefs(c).contains(KEY_LEGACY)) {
+                runCatching { save(c, list) }.onFailure { e -> ErrorLog.record(c, "Reminders: save list", e) }
+            }
+            schedule(c)
+        }.onFailure { e -> ErrorLog.record(c, "Reminders: update", e) }
     }
 
     fun clear(c: Context) {

@@ -39,4 +39,15 @@ class GiftReminderTest {
         assertTrue(e.isGift)
         assertTrue(ReminderPlan.upcoming(e, today.plusDays(8)).isEmpty())
     }
+
+    @Test fun impossibleExpiryIsSkippedAndOthersStillRemind() {
+        val now = LocalDateTime.of(2026, 12, 20, 8, 0)
+        val far = listOf(LocalDate.MAX, LocalDate.of(500_000_000, 1, 1)).map { ReminderEntry.ofGift(gift(it), "t", listOf(7), 600, today)!! }
+        far.forEach { assertTrue(ReminderPlan.upcoming(it, today).isEmpty()) }
+        assertNull(ReminderPlan.nextAlarm(far, now, emptySet()))
+        val good = ReminderEntry.ofGift(gift(today.plusDays(8)), "t", listOf(7), 600, today)!!
+        val badTime = good.copy(id = "gift:bad", at = 5000)
+        assertEquals(LocalDateTime.of(2026, 12, 21, 10, 0), ReminderPlan.nextAlarm(far + badTime + good, now, emptySet()))
+        assertEquals(1, ReminderPlan.due(far + badTime + good, now.plusDays(1).withHour(11), emptySet()).size)
+    }
 }
